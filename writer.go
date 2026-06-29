@@ -88,13 +88,22 @@ func (e *encoder) encode() error {
 		if err := e.writeFCTL(plan, seq); err != nil {
 			return fmt.Errorf("apng: write fcTL for frame %d: %w", i, err)
 		}
+		seq++
 
-		if err := e.writeFramePayload(plan.zlibPayload, seq, i == 0); err != nil {
-			return fmt.Errorf("apng: write frame payload for frame %d: %w", i, err)
+		if i == 0 {
+			// Frame 0 uses IDAT — no sequence number.
+			if err := e.writeIDAT(plan.zlibPayload); err != nil {
+				return fmt.Errorf("apng: write frame payload for frame %d: %w", i, err)
+			}
+		} else {
+			// Subsequent frames use fdAT with the next sequence number.
+			if err := e.writeFDAT(plan.zlibPayload, seq); err != nil {
+				return fmt.Errorf("apng: write frame payload for frame %d: %w", i, err)
+			}
+			seq++
 		}
 
 		prevCanvas = plan.nextPrevCanvas
-		seq++
 	}
 
 	if err := writeChunk(e.w, chunkIEND, nil); err != nil {
@@ -186,12 +195,11 @@ func (e *encoder) writeFCTL(plan *framePlan, seq uint32) error {
 	return nil
 }
 
-// Writes IDAT (frame 0) or fdAT (frame 1+).
-func (e *encoder) writeFramePayload(payload []byte, seq uint32, firstFrame bool) error {
-	if firstFrame {
-		return writeChunk(e.w, chunkIDAT, payload)
-	}
+func (e *encoder) writeIDAT(payload []byte) error {
+	return writeChunk(e.w, chunkIDAT, payload)
+}
 
+func (e *encoder) writeFDAT(payload []byte, seq uint32) error {
 	buf := make([]byte, 4+len(payload))
 	binary.BigEndian.PutUint32(buf[0:4], seq)
 	copy(buf[4:], payload)
@@ -208,7 +216,7 @@ func (e *encoder) encodeImageToZlib(img image.Image) ([]byte, error) {
 	}
 
 	const bpp = 4
-	stride := w * bpp
+	stride := rgba.Stride
 
 	filtered := encodeFiltered(rgba.Pix, h, stride, bpp)
 

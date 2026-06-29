@@ -23,21 +23,6 @@ import (
 	"time"
 )
 
-type DisposeOp uint8
-
-const (
-	DisposeOpNone       DisposeOp = iota // leave canvas unchanged
-	DisposeOpBackground                  // clear frame region to transparent
-	DisposeOpPrevious                    // restore to pre-render state
-)
-
-type BlendOp uint8
-
-const (
-	BlendOpSource BlendOp = iota // replace canvas pixels
-	BlendOpOver                  // alpha-blend onto canvas
-)
-
 // APNG represents an animated PNG image.
 //
 // Encode: if Width or Height is zero, the encoder computes the canvas size
@@ -91,6 +76,21 @@ type Frame struct {
 	DisposeOp DisposeOp
 	BlendOp   BlendOp
 }
+
+type DisposeOp uint8
+
+const (
+	DisposeOpNone       DisposeOp = iota // leave canvas unchanged
+	DisposeOpBackground                  // clear frame region to transparent
+	DisposeOpPrevious                    // restore to pre-render state
+)
+
+type BlendOp uint8
+
+const (
+	BlendOpSource BlendOp = iota // replace canvas pixels
+	BlendOpOver                  // alpha-blend onto canvas
+)
 
 // Bounds returns the frame's region in canvas coordinates.
 func (f *Frame) Bounds() image.Rectangle {

@@ -97,7 +97,9 @@ func cropImage(src *image.RGBA, r image.Rectangle) *image.RGBA {
 }
 
 func toRGBA(src image.Image) *image.RGBA {
-	if rgba, ok := src.(*image.RGBA); ok && rgba.Bounds().Min == (image.Point{}) {
+	if rgba, ok := src.(*image.RGBA); ok &&
+		rgba.Bounds().Min == (image.Point{}) &&
+		rgba.Stride == rgba.Bounds().Dx()*4 {
 		return rgba
 	}
 	b := src.Bounds()

@@ -2,6 +2,7 @@ package apng
 
 import (
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"io"
 )
@@ -27,10 +28,19 @@ type rawFrame struct {
 	blendOp            uint8
 }
 
+// maxChunkData caps the data portion of a single PNG chunk. 100 MiB is enough
+// for any legitimate frame (e.g. 8192×8192 RGBA) while preventing OOM on a
+// malicious length field.
+const maxChunkData = 100 << 20
+
 // readChunk reads and CRC-validates one PNG chunk. Returns io.EOF at end of stream.
 func readChunk(r io.Reader) (typ string, data []byte, err error) {
 	var length uint32
 	if err = binary.Read(r, binary.BigEndian, &length); err != nil {
+		return
+	}
+	if length > maxChunkData {
+		err = fmt.Errorf("apng: chunk data too large (%d bytes)", length)
 		return
 	}
 	h := crc32.NewIEEE()

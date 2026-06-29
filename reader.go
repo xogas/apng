@@ -195,6 +195,12 @@ func (d *decoder) parseTRNS(data []byte) error {
 			return fmt.Errorf("%w: tRNS too short for grayscale", ErrInvalidChunk)
 		}
 		ih.trnsGray = binary.BigEndian.Uint16(data[0:2])
+		// Normalize: the PNG spec puts sub-16-bit tRNS values in the
+		// least-significant bits. Left-shift so that the downstream >>8
+		// extraction works uniformly across all bit depths.
+		if ih.bitDepth < 16 {
+			ih.trnsGray <<= 8
+		}
 	case 2: // RGB
 		if len(data) < 6 {
 			return fmt.Errorf("%w: tRNS too short for RGB", ErrInvalidChunk)
@@ -202,6 +208,11 @@ func (d *decoder) parseTRNS(data []byte) error {
 		ih.trnsR = binary.BigEndian.Uint16(data[0:2])
 		ih.trnsG = binary.BigEndian.Uint16(data[2:4])
 		ih.trnsB = binary.BigEndian.Uint16(data[4:6])
+		if ih.bitDepth < 16 {
+			ih.trnsR <<= 8
+			ih.trnsG <<= 8
+			ih.trnsB <<= 8
+		}
 	case 3: // Indexed --- apply alpha values directly to the palette.
 		for i := range data {
 			if i < len(ih.palette) {
@@ -321,6 +332,10 @@ func (d *decoder) commitFrame() error {
 }
 
 func (d *decoder) decodeImageFromIDAT() (image.Image, error) {
+	if d.ihdr == nil {
+		return nil, fmt.Errorf("%w: image data before IHDR", ErrInvalidChunk)
+	}
+
 	var merged []byte
 	for _, b := range d.idatBuffs {
 		merged = append(merged, b...)
@@ -348,8 +363,10 @@ func (d *decoder) decodeImageFromIDAT() (image.Image, error) {
 	if _, err := io.ReadFull(r, filtered); err != nil {
 		return nil, fmt.Errorf("zlib read: %w", err)
 	}
-	// Drain trailing zlib checksum.
-	if _, err := io.ReadAll(r); err != nil {
+	// Drain the trailing Adler-32 checksum (4 bytes). Cap at a small limit
+	// to guard against decompression bombs that inflate after the frame data.
+	const maxDrain = 1 << 20 // 1 MiB
+	if _, err := io.CopyN(io.Discard, r, maxDrain); err != nil && err != io.EOF {
 		return nil, fmt.Errorf("zlib drain: %w", err)
 	}
 
