@@ -128,8 +128,8 @@ for i, c := range canvases {
 | `Image` | `image.Image` | Raw pixel fragment (not the composited full canvas) |
 | `XOffset` | `int` | Left offset of the frame on the canvas |
 | `YOffset` | `int` | Top offset of the frame on the canvas |
-| `DelayNum` | `uint16` | Frame delay numerator (seconds) |
-| `DelayDen` | `uint16` | Frame delay denominator; 0 is treated as 100 |
+| `DelayNum` | `uint16` | Frame delay numerator |
+| `DelayDen` | `uint16` | Frame delay denominator (seconds); 0 is treated as 100 |
 | `DisposeOp` | `DisposeOp` | Canvas disposal after this frame is displayed |
 | `BlendOp` | `BlendOp` | How the frame is composited onto the canvas |
 
@@ -145,8 +145,8 @@ for i, c := range canvases {
 
 | Constant | Value | Description |
 | :--- | :--- | :--- |
-| `BlendOpSource` | 0 | Replace canvas pixels directly |
-| `BlendOpOver` | 1 | Alpha-blend onto the canvas (default) |
+| `BlendOpSource` | 0 | Replace canvas pixels directly (default) |
+| `BlendOpOver` | 1 | Alpha-blend onto the canvas |
 
 #### Methods
 

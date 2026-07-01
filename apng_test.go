@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// --- helpers ----------------------------------------------------------------
-
 func solidImage(w, h int, c color.RGBA) *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
@@ -124,8 +122,6 @@ func roundTripComposite(t *testing.T, a *APNG) {
 		}
 	}
 }
-
-// --- round-trip tests -------------------------------------------------------
 
 func TestRoundTrip_SingleFrame(t *testing.T) {
 	roundTrip(t, &APNG{
@@ -453,8 +449,6 @@ func TestRoundTrip_NonSquare(t *testing.T) {
 	})
 }
 
-// --- CompositeFrames unit test ----------------------------------------------
-
 func TestCompositeFrames(t *testing.T) {
 	a := &APNG{
 		Width:  8,
@@ -491,8 +485,6 @@ func TestCompositeFrames(t *testing.T) {
 		t.Errorf("frame 1 pixel (0,0): got %d,%d,%d,%d, want 65535,0,0,65535", r2, g2, b2, a2)
 	}
 }
-
-// --- Bounds / Delay helper tests --------------------------------------------
 
 func TestFrameBounds(t *testing.T) {
 	f := Frame{

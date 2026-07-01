@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// --- paethPredictor ---------------------------------------------------------
-
 func TestPaethPredictor(t *testing.T) {
 	tests := []struct {
 		a, b, c, want byte
@@ -64,8 +62,6 @@ func TestPaethPredictor_AllCombinations(t *testing.T) {
 		}
 	}
 }
-
-// --- filter round-trip ------------------------------------------------------
 
 type filterTestCase struct {
 	name   string
@@ -139,8 +135,6 @@ func TestFilterAllTypesRoundTrip(t *testing.T) {
 	}
 }
 
-// --- chooseFilter / sumAbsDiff ----------------------------------------------
-
 func TestSumAbsDiff(t *testing.T) {
 	tests := []struct {
 		input []byte
@@ -173,8 +167,6 @@ func TestChooseFilter(t *testing.T) {
 		}
 	}
 }
-
-// --- encodeFiltered / decodeFiltered round-trip -----------------------------
 
 func TestFilteredRoundTrip(t *testing.T) {
 	tests := []struct {

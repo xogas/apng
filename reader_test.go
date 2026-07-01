@@ -5,12 +5,11 @@ import (
 	"compress/flate"
 	"compress/zlib"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"image/color"
 	"testing"
 )
-
-// --- helper: buildPNGChunk ------------------------------------------------
 
 func buildPNGChunk(typ string, data []byte) []byte {
 	h := crc32.NewIEEE()
@@ -43,8 +42,6 @@ func mustDecode(t *testing.T, data []byte) (*APNG, error) {
 	return Decode(bytes.NewReader(data))
 }
 
-// --- invalid signature ------------------------------------------------------
-
 func TestDecode_InvalidSignature(t *testing.T) {
 	_, err := mustDecode(t, []byte("not a PNG"))
 	if err != ErrInvalidSignature {
@@ -65,8 +62,6 @@ func TestDecode_SignatureOnly(t *testing.T) {
 		t.Fatal("expected error for signature-only input")
 	}
 }
-
-// --- IHDR errors ------------------------------------------------------------
 
 func TestDecode_IHDR_WrongLength(t *testing.T) {
 	data := buildPNGSignature()
@@ -121,8 +116,6 @@ func TestDecode_MultipleIHDR(t *testing.T) {
 	}
 }
 
-// --- PLTE errors ------------------------------------------------------------
-
 func TestDecode_PLTE_BeforeIHDR(t *testing.T) {
 	data := buildPNGSignature()
 	data = append(data, buildPNGChunk("PLTE", []byte{255, 0, 0, 0, 255, 0})...)
@@ -142,8 +135,6 @@ func TestDecode_PLTE_InvalidLength(t *testing.T) {
 		t.Fatal("expected error for PLTE invalid length")
 	}
 }
-
-// --- tRNS errors ------------------------------------------------------------
 
 func TestDecode_tRNS_BeforeIHDR(t *testing.T) {
 	data := buildPNGSignature()
@@ -176,8 +167,6 @@ func TestDecode_tRNS_RGBTooShort(t *testing.T) {
 	}
 }
 
-// --- acTL errors ------------------------------------------------------------
-
 func TestDecode_acTL_WrongLength(t *testing.T) {
 	ihdr := buildIHDR(8, 8, 8, 6)
 	data := buildPNGSignature()
@@ -203,8 +192,6 @@ func TestDecode_MultipleACTL(t *testing.T) {
 	}
 }
 
-// --- fcTL errors ------------------------------------------------------------
-
 func TestDecode_fcTL_WrongLength(t *testing.T) {
 	ihdr := buildIHDR(8, 8, 8, 6)
 	actl := make([]byte, 8)
@@ -219,8 +206,6 @@ func TestDecode_fcTL_WrongLength(t *testing.T) {
 	}
 }
 
-// --- CRC error --------------------------------------------------------------
-
 func TestDecode_CRCMismatch(t *testing.T) {
 	ihdr := buildIHDR(8, 8, 8, 6)
 	data := buildPNGSignature()
@@ -230,12 +215,10 @@ func TestDecode_CRCMismatch(t *testing.T) {
 	raw[4] ^= 0xFF // corrupt the type byte
 	data = append(data, raw...)
 	_, err := mustDecode(t, data)
-	if err == nil {
-		t.Fatal("expected CRC error")
+	if !errors.Is(err, ErrCRCMismatch) {
+		t.Fatalf("got %v, want ErrCRCMismatch", err)
 	}
 }
-
-// --- Not APNG (no acTL) -----------------------------------------------------
 
 func TestDecode_NotAPNG(t *testing.T) {
 	// Regular PNG with IHDR+IDAT+IEND but no acTL → ErrNotAPNG.
@@ -257,8 +240,6 @@ func TestDecode_NotAPNG(t *testing.T) {
 		t.Errorf("got %v, want ErrNotAPNG", err)
 	}
 }
-
-// --- successful decode with known good input --------------------------------
 
 func TestDecode_MinimalAPNG(t *testing.T) {
 	// Build a minimal valid 1×1 APNG from scratch.
@@ -297,8 +278,6 @@ func TestDecode_MinimalAPNG(t *testing.T) {
 	}
 }
 
-// --- fdAT sequence ----------------------------------------------------------
-
 func TestDecode_MultipleIDATBuffers(t *testing.T) {
 	// IDAT data can be split across multiple IDAT chunks; they should be merged.
 	a := &APNG{
@@ -324,44 +303,4 @@ func TestDecode_MultipleIDATBuffers(t *testing.T) {
 	if len(got.Frames) != 1 {
 		t.Fatalf("got %d frames, want 1", len(got.Frames))
 	}
-}
-
-// --- decode of PNG with tRNS grayscale --------------------------------------
-
-func buildGrayAPNG(width, height int, trnsGray uint16, hasTRNS bool) []byte {
-	var buf bytes.Buffer
-	buf.Write(buildPNGSignature())
-
-	ihdr := buildIHDR(uint32(width), uint32(height), 8, 0) // grayscale 8-bit
-	buf.Write(buildPNGChunk("IHDR", ihdr))
-
-	if hasTRNS {
-		trns := make([]byte, 2)
-		binary.BigEndian.PutUint16(trns, trnsGray)
-		buf.Write(buildPNGChunk("tRNS", trns))
-	}
-
-	actl := make([]byte, 8)
-	binary.BigEndian.PutUint32(actl[0:4], 1)
-	buf.Write(buildPNGChunk("acTL", actl))
-
-	fctl := make([]byte, 26)
-	binary.BigEndian.PutUint32(fctl[4:8], uint32(width))
-	binary.BigEndian.PutUint32(fctl[8:12], uint32(height))
-	buf.Write(buildPNGChunk("fcTL", fctl))
-
-	// Build pixel row (grayscale 8-bit).
-	row := make([]byte, width+1) // +1 for filter byte
-	row[0] = 0                   // filter None
-	for x := range width {
-		row[1+x] = byte(x * 30 % 256)
-	}
-	// Compress.
-	var compressed bytes.Buffer
-	zw, _ := zlib.NewWriterLevel(&compressed, flate.BestSpeed)
-	zw.Write(row) //nolint: errcheck
-	zw.Close()    //nolint: errcheck
-	buf.Write(buildPNGChunk("IDAT", compressed.Bytes()))
-	buf.Write(buildPNGChunk("IEND", nil))
-	return buf.Bytes()
 }

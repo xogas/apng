@@ -43,7 +43,7 @@ func (e *encoder) encode() error {
 		}
 	}
 
-	canvasH, canvasW := int(e.apng.Height), int(e.apng.Width)
+	canvasW, canvasH := int(e.apng.Width), int(e.apng.Height)
 	if canvasW == 0 || canvasH == 0 {
 		for _, f := range e.apng.Frames {
 			if f.Image == nil {
@@ -57,7 +57,7 @@ func (e *encoder) encode() error {
 			}
 		}
 	}
-	e.apng.Height, e.apng.Width = uint32(canvasH), uint32(canvasW)
+	e.apng.Width, e.apng.Height = uint32(canvasW), uint32(canvasH)
 	if canvasW == 0 || canvasH == 0 {
 		return ErrZeroCanvas
 	}

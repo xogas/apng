@@ -94,35 +94,35 @@ loop:
 		}
 
 		switch typ {
-		case "IHDR":
+		case chunkIHDR:
 			if err := d.parseIHDR(data); err != nil {
 				return nil, fmt.Errorf("apng: parse IHDR: %w", err)
 			}
-		case "PLTE":
+		case chunkPLTE:
 			if err := d.parsePLTE(data); err != nil {
 				return nil, fmt.Errorf("apng: parse PLTE: %w", err)
 			}
-		case "tRNS":
+		case chunkTRNS:
 			if err := d.parseTRNS(data); err != nil {
 				return nil, fmt.Errorf("apng: parse tRNS: %w", err)
 			}
-		case "acTL":
+		case chunkACTL:
 			if err := d.parseACTL(data); err != nil {
 				return nil, fmt.Errorf("apng: parse acTL: %w", err)
 			}
-		case "fcTL":
+		case chunkFCTL:
 			if err := d.parseFCTL(data); err != nil {
 				return nil, fmt.Errorf("apng: parse fcTL: %w", err)
 			}
-		case "IDAT":
+		case chunkIDAT:
 			if err := d.parseIDAT(data); err != nil {
 				return nil, fmt.Errorf("apng: parse IDAT: %w", err)
 			}
-		case "fdAT":
+		case chunkFDAT:
 			if err := d.parseFDAT(data); err != nil {
 				return nil, fmt.Errorf("apng: parse fdAT: %w", err)
 			}
-		case "IEND":
+		case chunkIEND:
 			if err := d.parseIEND(); err != nil {
 				return nil, fmt.Errorf("apng: parse IEND: %w", err)
 			}

@@ -11,6 +11,8 @@ var pngHeader = []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 
 const (
 	chunkIHDR = "IHDR"
+	chunkPLTE = "PLTE"
+	chunkTRNS = "tRNS"
 	chunkIDAT = "IDAT"
 	chunkIEND = "IEND"
 	chunkACTL = "acTL"
@@ -29,7 +31,7 @@ type rawFrame struct {
 }
 
 // maxChunkData caps the data portion of a single PNG chunk. 100 MiB is enough
-// for any legitimate frame (e.g. 8192×8192 RGBA) while preventing OOM on a
+// for large frames (e.g. 5120×5120 RGBA) while preventing OOM on a
 // malicious length field.
 const maxChunkData = 100 << 20
 

@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// --- error cases ------------------------------------------------------------
-
 func TestEncode_NoFrames(t *testing.T) {
 	a := &APNG{
 		Width:  8,
@@ -61,8 +59,6 @@ func TestEncode_ZeroCanvas(t *testing.T) {
 	}
 }
 
-// --- header structure -------------------------------------------------------
-
 func TestEncode_IHDRContent(t *testing.T) {
 	var buf bytes.Buffer
 	a := &APNG{
@@ -112,8 +108,6 @@ func TestEncode_LoopCount(t *testing.T) {
 	}
 }
 
-// --- round-trip -------------------------------------------------------------
-
 func TestEncode_DecodeRoundTrip(t *testing.T) {
 	a := &APNG{
 		Width:  16,
@@ -149,8 +143,6 @@ func TestEncode_DecodeRoundTrip(t *testing.T) {
 	}
 }
 
-// --- Background image -------------------------------------------------------
-
 func TestEncode_Background(t *testing.T) {
 	bg := solidImage(8, 8, color.RGBA{128, 128, 128, 255})
 	a := &APNG{
@@ -178,8 +170,6 @@ func TestEncode_Background(t *testing.T) {
 		t.Errorf("background pixel: got %d,%d,%d,%d, want 0x8080,0x8080,0x8080,0xFFFF", bgR, bgG, bgB, bgA)
 	}
 }
-
-// --- fdAT sequence numbers --------------------------------------------------
 
 func TestEncode_FDATSequence(t *testing.T) {
 	// Multiple frames produce fdAT chunks with sequential sequence numbers.
