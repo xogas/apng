@@ -31,7 +31,7 @@ type decoder struct {
 type ihdrData struct {
 	width, height       uint32
 	bitDepth, colorType uint8
-	palette             color.Palette
+	palette             []color.NRGBA
 	hasTRNS             bool
 	trnsGray            uint16 // color type 0
 	trnsR, trnsG, trnsB uint16 // color type 2
@@ -172,9 +172,9 @@ func (d *decoder) parsePLTE(data []byte) error {
 		return fmt.Errorf("%w: PLTE length must be a multiple of 3, got %d", ErrInvalidChunk, len(data))
 	}
 	n := len(data) / 3
-	d.ihdr.palette = make(color.Palette, n)
+	d.ihdr.palette = make([]color.NRGBA, n)
 	for i := range n {
-		d.ihdr.palette[i] = color.RGBA{
+		d.ihdr.palette[i] = color.NRGBA{
 			R: data[i*3],
 			G: data[i*3+1],
 			B: data[i*3+2],
@@ -216,10 +216,7 @@ func (d *decoder) parseTRNS(data []byte) error {
 	case 3: // Indexed --- apply alpha values directly to the palette.
 		for i := range data {
 			if i < len(ih.palette) {
-				if c, ok := ih.palette[i].(color.RGBA); ok {
-					c.A = data[i]
-					ih.palette[i] = c
-				}
+				ih.palette[i].A = data[i]
 			}
 		}
 	}
@@ -331,7 +328,7 @@ func (d *decoder) commitFrame() error {
 	return nil
 }
 
-func (d *decoder) decodeImageFromIDAT() (image.Image, error) {
+func (d *decoder) decodeImageFromIDAT() (*image.NRGBA, error) {
 	if d.ihdr == nil {
 		return nil, fmt.Errorf("%w: image data before IHDR", ErrInvalidChunk)
 	}
@@ -349,7 +346,7 @@ func (d *decoder) decodeImageFromIDAT() (image.Image, error) {
 	}
 
 	if width == 0 || height == 0 {
-		return image.NewRGBA(image.Rect(0, 0, 1, 1)), nil
+		return image.NewNRGBA(image.Rect(0, 0, 1, 1)), nil
 	}
 
 	r, err := zlib.NewReader(bytes.NewReader(merged))
@@ -371,5 +368,5 @@ func (d *decoder) decodeImageFromIDAT() (image.Image, error) {
 	}
 
 	pix := decodeFiltered(filtered, height, stride, d.ihdr.bytesPerPixel())
-	return rgbaFromRawPixels(pix, width, height, d.ihdr)
+	return nrgbaFromRawPixels(pix, width, height, d.ihdr)
 }

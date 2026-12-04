@@ -20,7 +20,7 @@ type framePlan struct {
 	zlibPayload      []byte
 	width, height    uint32
 	xOffset, yOffset uint32
-	nextPrevCanvas   *image.RGBA
+	nextPrevCanvas   *image.NRGBA
 }
 
 func newEncoder(apng *APNG, w io.Writer) (*encoder, error) {
@@ -76,7 +76,7 @@ func (e *encoder) encode() error {
 		}
 	}
 
-	var prevCanvas *image.RGBA
+	var prevCanvas *image.NRGBA
 	var seq uint32
 
 	for i, frame := range e.apng.Frames {
@@ -140,12 +140,12 @@ func makeIHDR(width, height int) []byte {
 	return ihdr
 }
 
-func (e *encoder) planFrame(frame Frame, prevCanvas *image.RGBA, canvasW, canvasH int) (*framePlan, error) {
+func (e *encoder) planFrame(frame Frame, prevCanvas *image.NRGBA, canvasW, canvasH int) (*framePlan, error) {
 	currCanvas := compositeOnto(prevCanvas, canvasW, canvasH, frame)
 
 	canvasRegion := diffRegion(prevCanvas, currCanvas)
 
-	rgba := toRGBA(frame.Image)
+	rgba := toNRGBA(frame.Image)
 
 	localRegion := image.Rect(
 		canvasRegion.Min.X-frame.XOffset,
@@ -159,7 +159,7 @@ func (e *encoder) planFrame(frame Frame, prevCanvas *image.RGBA, canvasW, canvas
 		localRegion = image.Rect(0, 0, 1, 1)
 	}
 
-	subImage := cropImage(rgba, localRegion)
+	subImage := cropNRGBA(rgba, localRegion)
 
 	payload, err := e.encodeImageToZlib(subImage)
 	if err != nil {
@@ -207,7 +207,7 @@ func (e *encoder) writeFDAT(payload []byte, seq uint32) error {
 }
 
 func (e *encoder) encodeImageToZlib(img image.Image) ([]byte, error) {
-	rgba := toRGBA(img)
+	rgba := toNRGBA(img)
 	bounds := rgba.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
 

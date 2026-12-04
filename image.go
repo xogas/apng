@@ -6,12 +6,12 @@ import (
 	"image/draw"
 )
 
-func compositeOnto(prev *image.RGBA, canvasW, canvasH int, frame Frame) *image.RGBA {
-	var dst *image.RGBA
+func compositeOnto(prev *image.NRGBA, canvasW, canvasH int, frame Frame) *image.NRGBA {
+	var dst *image.NRGBA
 	if prev != nil {
-		dst = cloneRGBA(prev)
+		dst = cloneNRGBA(prev)
 	} else {
-		dst = image.NewRGBA(image.Rect(0, 0, canvasW, canvasH))
+		dst = image.NewNRGBA(image.Rect(0, 0, canvasW, canvasH))
 	}
 	if frame.Image == nil {
 		return dst
@@ -27,7 +27,7 @@ func compositeOnto(prev *image.RGBA, canvasW, canvasH int, frame Frame) *image.R
 	return dst
 }
 
-func diffRegion(prev, curr *image.RGBA) image.Rectangle {
+func diffRegion(prev, curr *image.NRGBA) image.Rectangle {
 	bounds := curr.Bounds()
 	if prev == nil {
 		return bounds
@@ -77,11 +77,11 @@ func diffRegion(prev, curr *image.RGBA) image.Rectangle {
 	return image.Rect(minX, minY, maxX, maxY)
 }
 
-func deriveNextPrevCanvas(frame Frame, prevCanvas, currCanvas *image.RGBA) *image.RGBA {
+func deriveNextPrevCanvas(frame Frame, prevCanvas, currCanvas *image.NRGBA) *image.NRGBA {
 	switch frame.DisposeOp {
 	case DisposeOpBackground:
-		cloned := cloneRGBA(currCanvas)
-		clearRegionRGBA(cloned, frame.Bounds())
+		cloned := cloneNRGBA(currCanvas)
+		clearRegionNRGBA(cloned, frame.Bounds())
 		return cloned
 	case DisposeOpPrevious:
 		return prevCanvas
@@ -90,30 +90,30 @@ func deriveNextPrevCanvas(frame Frame, prevCanvas, currCanvas *image.RGBA) *imag
 	}
 }
 
-func cropImage(src *image.RGBA, r image.Rectangle) *image.RGBA {
-	dst := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+func cropNRGBA(src *image.NRGBA, r image.Rectangle) *image.NRGBA {
+	dst := image.NewNRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
 	draw.Draw(dst, dst.Bounds(), src, r.Min, draw.Src)
 	return dst
 }
 
-func toRGBA(src image.Image) *image.RGBA {
-	if rgba, ok := src.(*image.RGBA); ok &&
-		rgba.Bounds().Min == (image.Point{}) &&
-		rgba.Stride == rgba.Bounds().Dx()*4 {
-		return rgba
+func toNRGBA(src image.Image) *image.NRGBA {
+	if nrgba, ok := src.(*image.NRGBA); ok &&
+		nrgba.Bounds().Min == (image.Point{}) &&
+		nrgba.Stride == nrgba.Bounds().Dx()*4 {
+		return nrgba
 	}
 	b := src.Bounds()
-	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
 	return dst
 }
 
-func cloneRGBA(src *image.RGBA) *image.RGBA {
-	dst := image.NewRGBA(src.Bounds())
+func cloneNRGBA(src *image.NRGBA) *image.NRGBA {
+	dst := image.NewNRGBA(src.Bounds())
 	copy(dst.Pix, src.Pix)
 	return dst
 }
 
-func clearRegionRGBA(img *image.RGBA, r image.Rectangle) {
+func clearRegionNRGBA(img *image.NRGBA, r image.Rectangle) {
 	draw.Draw(img, r, image.Transparent, image.Point{}, draw.Src)
 }

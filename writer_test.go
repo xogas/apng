@@ -114,7 +114,7 @@ func TestEncode_DecodeRoundTrip(t *testing.T) {
 		Height: 16,
 		Frames: []Frame{
 			{
-				Image:    solidImage(16, 16, color.RGBA{50, 100, 150, 200}),
+				Image:    solidImage(16, 16, color.NRGBA{50, 100, 150, 200}),
 				BlendOp:  BlendOpSource,
 				DelayNum: 1,
 				DelayDen: 25,
@@ -137,9 +137,8 @@ func TestEncode_DecodeRoundTrip(t *testing.T) {
 	if len(comp) != 1 {
 		t.Fatalf("composited frames: got %d, want 1", len(comp))
 	}
-	pr, pg, pb, pa := comp[0].At(0, 0).RGBA()
-	if pr != 0x3232 || pg != 0x6464 || pb != 0x9696 || pa != 0xC8C8 {
-		t.Errorf("pixel (0,0): got %d,%d,%d,%d, want 0x3232,0x6464,0x9696,0xC8C8", pr, pg, pb, pa)
+	if got := comp[0].NRGBAAt(0, 0); got != (color.NRGBA{R: 50, G: 100, B: 150, A: 200}) {
+		t.Errorf("pixel (0,0): got %v, want {50 100 150 200}", got)
 	}
 }
 
@@ -164,10 +163,10 @@ func TestEncode_Background(t *testing.T) {
 	if got.Background == nil {
 		t.Fatal("Background is nil after decode")
 	}
-	// Background should survive the round-trip (it's the default image before acTL).
-	bgR, bgG, bgB, bgA := got.Background.(*image.RGBA).At(0, 0).RGBA()
-	if bgR != 0x8080 || bgG != 0x8080 || bgB != 0x8080 || bgA != 0xFFFF {
-		t.Errorf("background pixel: got %d,%d,%d,%d, want 0x8080,0x8080,0x8080,0xFFFF", bgR, bgG, bgB, bgA)
+	// Background should survive the round-trip as the default image.
+	decodedBG := got.Background.(*image.NRGBA)
+	if got := decodedBG.NRGBAAt(0, 0); got != (color.NRGBA{R: 128, G: 128, B: 128, A: 255}) {
+		t.Errorf("background pixel: got %v, want {128 128 128 255}", got)
 	}
 }
 

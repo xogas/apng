@@ -38,7 +38,7 @@ type APNG struct {
 
 // CompositeFrames returns the fully composited canvas for each display frame.
 // The returned images are independent copies.
-func (a *APNG) CompositeFrames() []*image.RGBA {
+func (a *APNG) CompositeFrames() []*image.NRGBA {
 	canvasW, canvasH := int(a.Width), int(a.Height)
 	if canvasW == 0 || canvasH == 0 {
 		for _, f := range a.Frames {
@@ -54,18 +54,19 @@ func (a *APNG) CompositeFrames() []*image.RGBA {
 		}
 	}
 
-	result := make([]*image.RGBA, len(a.Frames))
-	var prevCanvas *image.RGBA
+	result := make([]*image.NRGBA, len(a.Frames))
+	var prevCanvas *image.NRGBA
 	for i, frame := range a.Frames {
 		canvas := compositeOnto(prevCanvas, canvasW, canvasH, frame)
-		result[i] = cloneRGBA(canvas)
+		result[i] = cloneNRGBA(canvas)
 		prevCanvas = deriveNextPrevCanvas(frame, prevCanvas, canvas)
 	}
 	return result
 }
 
 // Frame represents one animation frame. Image stores the raw pixel fragment ---
-// the encoder composites, diffs, and crops it automatically.
+// the encoder composites, diffs, and crops it automatically. On Decode, Image
+// is an *image.NRGBA holding the fragment written by the encoder.
 type Frame struct {
 	Image    image.Image
 	XOffset  int

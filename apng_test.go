@@ -8,31 +8,31 @@ import (
 	"testing"
 )
 
-func solidImage(w, h int, c color.RGBA) *image.RGBA {
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
+func solidImage(w, h int, c color.Color) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
 		for x := range w {
-			img.SetRGBA(x, y, c)
+			img.Set(x, y, c)
 		}
 	}
 	return img
 }
 
-func checkerboardImage(w, h, size int, c1, c2 color.RGBA) *image.RGBA {
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
+func checkerboardImage(w, h, size int, c1, c2 color.Color) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
 		for x := range w {
 			if (x/size+y/size)%2 == 0 {
-				img.SetRGBA(x, y, c1)
+				img.Set(x, y, c1)
 			} else {
-				img.SetRGBA(x, y, c2)
+				img.Set(x, y, c2)
 			}
 		}
 	}
 	return img
 }
 
-func imagesEqual(a, b *image.RGBA) bool {
+func imagesEqual(a, b *image.NRGBA) bool {
 	if !a.Rect.Eq(b.Rect) {
 		return false
 	}
@@ -55,8 +55,8 @@ func framesEqual(a, b Frame) bool {
 		return false
 	}
 	// Compare images pixel by pixel.
-	imgA := toRGBA(a.Image)
-	imgB := toRGBA(b.Image)
+	imgA := toNRGBA(a.Image)
+	imgB := toNRGBA(b.Image)
 	return imagesEqual(imgA, imgB)
 }
 
@@ -181,7 +181,7 @@ func TestRoundTrip_BlendOver(t *testing.T) {
 				BlendOp: BlendOpSource,
 			},
 			{
-				Image:   solidImage(16, 16, color.RGBA{255, 0, 0, 128}),
+				Image:   solidImage(16, 16, color.NRGBA{255, 0, 0, 128}),
 				XOffset: 8, YOffset: 8,
 				BlendOp: BlendOpOver,
 			},
@@ -219,7 +219,7 @@ func TestRoundTrip_Transparent(t *testing.T) {
 		Height: 8,
 		Frames: []Frame{
 			{
-				Image:   solidImage(8, 8, color.RGBA{255, 0, 0, 0}), // fully transparent
+				Image:   solidImage(8, 8, color.NRGBA{255, 0, 0, 0}), // fully transparent
 				BlendOp: BlendOpSource,
 			},
 		},
@@ -232,7 +232,7 @@ func TestRoundTrip_PartialAlpha(t *testing.T) {
 		Height: 8,
 		Frames: []Frame{
 			{
-				Image:   solidImage(8, 8, color.RGBA{100, 150, 200, 60}),
+				Image:   solidImage(8, 8, color.NRGBA{100, 150, 200, 60}),
 				BlendOp: BlendOpSource,
 			},
 		},
@@ -410,7 +410,7 @@ func TestRoundTrip_DisposeBackground(t *testing.T) {
 				DisposeOp: DisposeOpBackground,
 			},
 			{
-				Image:     solidImage(16, 16, color.RGBA{0, 0, 255, 128}),
+				Image:     solidImage(16, 16, color.NRGBA{0, 0, 255, 128}),
 				BlendOp:   BlendOpOver,
 				DisposeOp: DisposeOpNone,
 			},
@@ -421,13 +421,13 @@ func TestRoundTrip_DisposeBackground(t *testing.T) {
 func TestRoundTrip_AllAlphaValues(t *testing.T) {
 	alphas := []uint8{0, 1, 64, 127, 128, 192, 255}
 	for _, alpha := range alphas {
-		t.Run("alpha", func(t *testing.T) {
+		t.Run(fmt.Sprintf("alpha_%d", alpha), func(t *testing.T) {
 			roundTripComposite(t, &APNG{
 				Width:  4,
 				Height: 4,
 				Frames: []Frame{
 					{
-						Image:   solidImage(4, 4, color.RGBA{255, 0, 0, alpha}),
+						Image:   solidImage(4, 4, color.NRGBA{255, 0, 0, alpha}),
 						BlendOp: BlendOpSource,
 					},
 				},

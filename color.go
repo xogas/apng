@@ -7,8 +7,8 @@ import (
 	"image/color"
 )
 
-func rgbaFromRawPixels(pix []byte, width, height int, ihdr *ihdrData) (*image.RGBA, error) {
-	dst := image.NewRGBA(image.Rect(0, 0, width, height))
+func nrgbaFromRawPixels(pix []byte, width, height int, ihdr *ihdrData) (*image.NRGBA, error) {
+	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
 	if width == 0 || height == 0 {
 		return dst, nil
 	}
@@ -54,7 +54,7 @@ func rgbaFromRawPixels(pix []byte, width, height int, ihdr *ihdrData) (*image.RG
 			}
 		case 1, 2, 4:
 			rowStride := (int(ihdr.bitDepth)*width + 7) / 8
-			return rgbaFromGrayBits(pix, width, height, int(ihdr.bitDepth),
+			return nrgbaFromGrayBits(pix, width, height, int(ihdr.bitDepth),
 				rowStride, ihdr.hasTRNS, ihdr.trnsGray), nil
 		default:
 			return nil, fmt.Errorf("apng: unsupported bit depth %d for color type %d", ihdr.bitDepth, ihdr.colorType)
@@ -120,17 +120,17 @@ func rgbaFromRawPixels(pix []byte, width, height int, ihdr *ihdrData) (*image.RG
 						di += 4
 						continue
 					}
-					r, g, b, a := ihdr.palette[idx].RGBA()
-					dst.Pix[di] = uint8(r >> 8)
-					dst.Pix[di+1] = uint8(g >> 8)
-					dst.Pix[di+2] = uint8(b >> 8)
-					dst.Pix[di+3] = uint8(a >> 8)
+					c := ihdr.palette[idx]
+					dst.Pix[di] = c.R
+					dst.Pix[di+1] = c.G
+					dst.Pix[di+2] = c.B
+					dst.Pix[di+3] = c.A
 					di += 4
 				}
 			}
 		case 1, 2, 4:
 			rowStride := (int(ihdr.bitDepth)*width + 7) / 8
-			return rgbaFromIndexedBits(pix, width, height, int(ihdr.bitDepth),
+			return nrgbaFromIndexedBits(pix, width, height, int(ihdr.bitDepth),
 				rowStride, ihdr.palette), nil
 		default:
 			return nil, fmt.Errorf("apng: unsupported bit depth %d for color type %d", ihdr.bitDepth, ihdr.colorType)
@@ -199,8 +199,8 @@ func rgbaFromRawPixels(pix []byte, width, height int, ihdr *ihdrData) (*image.RG
 	return dst, nil
 }
 
-func rgbaFromGrayBits(pix []byte, width, height, depth, rowStride int, hasTRNS bool, trnsGray uint16) *image.RGBA {
-	dst := image.NewRGBA(image.Rect(0, 0, width, height))
+func nrgbaFromGrayBits(pix []byte, width, height, depth, rowStride int, hasTRNS bool, trnsGray uint16) *image.NRGBA {
+	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
 	mask := byte(1<<depth - 1)
 	trns := byte(trnsGray >> 8) // normalized by parseTRNS
 	for y := range height {
@@ -226,8 +226,8 @@ func rgbaFromGrayBits(pix []byte, width, height, depth, rowStride int, hasTRNS b
 	return dst
 }
 
-func rgbaFromIndexedBits(pix []byte, width, height, depth, rowStride int, palette color.Palette) *image.RGBA {
-	dst := image.NewRGBA(image.Rect(0, 0, width, height))
+func nrgbaFromIndexedBits(pix []byte, width, height, depth, rowStride int, palette []color.NRGBA) *image.NRGBA {
+	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
 	mask := byte(1<<depth - 1)
 	for y := range height {
 		di := dst.PixOffset(0, y)
@@ -237,11 +237,11 @@ func rgbaFromIndexedBits(pix []byte, width, height, depth, rowStride int, palett
 			bitIdx := 8 - depth - (bitOff % 8)
 			idx := int((pix[byteIdx] >> bitIdx) & mask)
 			if idx < len(palette) {
-				r, g, b, a := palette[idx].RGBA()
-				dst.Pix[di] = uint8(r >> 8)
-				dst.Pix[di+1] = uint8(g >> 8)
-				dst.Pix[di+2] = uint8(b >> 8)
-				dst.Pix[di+3] = uint8(a >> 8)
+				c := palette[idx]
+				dst.Pix[di] = c.R
+				dst.Pix[di+1] = c.G
+				dst.Pix[di+2] = c.B
+				dst.Pix[di+3] = c.A
 			}
 			di += 4
 			bitOff += depth
