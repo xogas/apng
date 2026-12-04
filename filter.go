@@ -172,11 +172,15 @@ func sumAbsDiff(b []byte) int {
 	return s
 }
 
-func chooseFilter(row, prev []byte, bpp int) uint8 {
+func chooseFilter(row, prev []byte, bpp int, scratch []byte) uint8 {
 	best := uint8(0)
 	bestSum := int(^uint(0) >> 1)
 
-	dst := make([]byte, len(row)+1)
+	dst := scratch
+	if len(dst) < len(row)+1 {
+		dst = make([]byte, len(row)+1)
+	}
+	dst = dst[:len(row)+1]
 	for f := range uint8(5) {
 		filterRow(dst, row, prev, f, bpp)
 		s := sumAbsDiff(dst[1:])
@@ -190,11 +194,12 @@ func chooseFilter(row, prev []byte, bpp int) uint8 {
 
 func encodeFiltered(pix []byte, height, stride, bpp int) []byte {
 	out := make([]byte, height*(stride+1))
+	scratch := make([]byte, stride+1)
 	var prev []byte
 	for y := range height {
 		row := pix[y*stride : (y+1)*stride]
 		dst := out[y*(stride+1) : (y+1)*(stride+1)]
-		f := chooseFilter(row, prev, bpp)
+		f := chooseFilter(row, prev, bpp, scratch)
 		filterRow(dst, row, prev, f, bpp)
 		prev = row
 	}
