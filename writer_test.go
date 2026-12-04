@@ -2,10 +2,14 @@ package apng
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
+	"image/png"
 	"io"
+	"math/rand/v2"
+	"slices"
 	"testing"
 )
 
@@ -172,28 +176,23 @@ func TestEncode_Background(t *testing.T) {
 	}
 }
 
-func TestEncode_FDATSequence(t *testing.T) {
-	// Multiple frames produce fdAT chunks with sequential sequence numbers.
-	a := &APNG{
-		Width:  8,
-		Height: 8,
-		Frames: []Frame{
-			{Image: solidImage(8, 8, color.RGBA{255, 0, 0, 255}), BlendOp: BlendOpSource},
-			{Image: solidImage(8, 8, color.RGBA{0, 255, 0, 255}), BlendOp: BlendOpSource},
-			{Image: solidImage(8, 8, color.RGBA{0, 0, 255, 255}), BlendOp: BlendOpSource},
-		},
+func chunkLayout(t *testing.T, data []byte) (types []string, seqs []uint32) {
+	t.Helper()
+	r := bytes.NewReader(data[8:])
+	for {
+		typ, payload, err := readChunk(r)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("readChunk: %v", err)
+		}
+		types = append(types, typ)
+		if typ == chunkFCTL || typ == chunkFDAT {
+			seqs = append(seqs, binary.BigEndian.Uint32(payload[0:4]))
+		}
 	}
-	var buf bytes.Buffer
-	if err := Encode(a, &buf); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Decode(&buf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Frames) != 3 {
-		t.Fatalf("got %d frames, want 3", len(got.Frames))
-	}
+	return types, seqs
 }
 
 func TestEncode_BackgroundChunkOrder(t *testing.T) {
@@ -210,45 +209,168 @@ func TestEncode_BackgroundChunkOrder(t *testing.T) {
 	if err := Encode(a, &buf); err != nil {
 		t.Fatal(err)
 	}
-	r := bytes.NewReader(buf.Bytes()[8:])
-	var types []string
-	idat := 0
-	for {
-		typ, _, err := readChunk(r)
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		types = append(types, typ)
-		if typ == "IDAT" {
-			idat++
-		}
+	types, seqs := chunkLayout(t, buf.Bytes())
+	wantTypes := []string{"IHDR", "acTL", "IDAT", "fcTL", "fdAT", "fcTL", "fdAT", "IEND"}
+	if !slices.Equal(types, wantTypes) {
+		t.Fatalf("chunk order: got %v, want %v", types, wantTypes)
 	}
-	want := []string{"IHDR", "acTL", "IDAT", "fcTL", "fdAT", "fcTL", "fdAT", "IEND"}
-	if len(types) != len(want) {
-		t.Fatalf("chunk order: got %v, want %v", types, want)
+	if !slices.Equal(seqs, []uint32{0, 1, 2, 3}) {
+		t.Fatalf("sequence numbers: got %v, want [0 1 2 3]", seqs)
 	}
-	for i := range want {
-		if types[i] != want[i] {
-			t.Fatalf("chunk order: got %v, want %v", types, want)
-		}
+
+	// A non-APNG PNG decoder must still see the default image.
+	img, err := png.Decode(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatalf("stdlib png.Decode: %v", err)
 	}
-	if idat != 1 {
-		t.Errorf("got %d IDAT chunks, want 1", idat)
+	if got := img.Bounds(); got.Dx() != 8 || got.Dy() != 8 {
+		t.Errorf("default image bounds: got %v, want 8x8", got)
 	}
 }
 
 func TestEncode_BackgroundSizeMismatch(t *testing.T) {
+	tests := []struct {
+		name     string
+		canvasW  uint32
+		canvasH  uint32
+		bgW, bgH int
+	}{
+		{"smaller background", 8, 8, 4, 4},
+		{"larger background", 4, 4, 8, 8},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := &APNG{
+				Width:      tt.canvasW,
+				Height:     tt.canvasH,
+				Background: solidImage(tt.bgW, tt.bgH, color.RGBA{128, 128, 128, 255}),
+				Frames:     []Frame{{Image: solidImage(1, 1, color.RGBA{255, 0, 0, 255})}},
+			}
+			var buf bytes.Buffer
+			if err := Encode(a, &buf); !errors.Is(err, ErrBackgroundSize) {
+				t.Fatalf("got %v, want ErrBackgroundSize", err)
+			}
+			if buf.Len() != 0 {
+				t.Errorf("Encode wrote %d bytes before returning an error", buf.Len())
+			}
+		})
+	}
+}
+
+func TestEncode_FrameOutsideCanvas(t *testing.T) {
 	a := &APNG{
-		Width:      8,
-		Height:     8,
-		Background: solidImage(4, 4, color.RGBA{128, 128, 128, 255}),
-		Frames:     []Frame{{Image: solidImage(1, 1, color.RGBA{255, 0, 0, 255})}},
+		Width:  4,
+		Height: 4,
+		Frames: []Frame{{
+			Image:   solidImage(2, 2, color.RGBA{255, 0, 0, 255}),
+			XOffset: 3,
+			YOffset: 3,
+		}},
 	}
 	var buf bytes.Buffer
-	if err := Encode(a, &buf); !errors.Is(err, ErrBackgroundSize) {
-		t.Fatalf("got %v, want ErrBackgroundSize", err)
+	if err := Encode(a, &buf); !errors.Is(err, ErrFrameOutsideCanvas) {
+		t.Fatalf("got %v, want ErrFrameOutsideCanvas", err)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("Encode wrote %d bytes before returning an error", buf.Len())
+	}
+}
+
+func TestEncode_ChunkOrderWithoutBackground(t *testing.T) {
+	a := &APNG{
+		Width:  4,
+		Height: 4,
+		Frames: []Frame{
+			{Image: solidImage(4, 4, color.RGBA{255, 0, 0, 255})},
+			{Image: solidImage(4, 4, color.RGBA{0, 255, 0, 255})},
+		},
+	}
+	var buf bytes.Buffer
+	if err := Encode(a, &buf); err != nil {
+		t.Fatal(err)
+	}
+	types, seqs := chunkLayout(t, buf.Bytes())
+	wantTypes := []string{"IHDR", "acTL", "fcTL", "IDAT", "fcTL", "fdAT", "IEND"}
+	if !slices.Equal(types, wantTypes) {
+		t.Fatalf("chunk order: got %v, want %v", types, wantTypes)
+	}
+	if !slices.Equal(seqs, []uint32{0, 1, 2}) {
+		t.Fatalf("sequence numbers: got %v, want [0 1 2]", seqs)
+	}
+}
+
+func noiseImage(w, h int) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	r := rand.New(rand.NewPCG(1, 2))
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i] = uint8(r.Uint32())
+		img.Pix[i+1] = uint8(r.Uint32())
+		img.Pix[i+2] = uint8(r.Uint32())
+		img.Pix[i+3] = 255
+	}
+	return img
+}
+
+func TestEncode_SplitsLargeIDAT(t *testing.T) {
+	a := &APNG{
+		Width:  640,
+		Height: 640,
+		Frames: []Frame{{Image: noiseImage(640, 640)}},
+	}
+	var buf bytes.Buffer
+	if err := Encode(a, &buf); err != nil {
+		t.Fatal(err)
+	}
+	types, _ := chunkLayout(t, buf.Bytes())
+	idatCount := 0
+	for _, typ := range types {
+		if typ == chunkIDAT {
+			idatCount++
+		}
+	}
+	if idatCount < 2 {
+		t.Fatalf("got %d IDAT chunks, want at least 2", idatCount)
+	}
+	got, err := Decode(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Width != 640 || got.Height != 640 {
+		t.Errorf("canvas: got %dx%d, want 640x640", got.Width, got.Height)
+	}
+}
+
+func TestEncode_NilAPNG(t *testing.T) {
+	var buf bytes.Buffer
+	if err := Encode(nil, &buf); !errors.Is(err, ErrNilAPNG) {
+		t.Fatalf("got %v, want ErrNilAPNG", err)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("wrote %d bytes", buf.Len())
+	}
+}
+
+func TestEncode_InvalidOps(t *testing.T) {
+	tests := []struct {
+		name string
+		set  func(*Frame)
+		want error
+	}{
+		{"dispose", func(f *Frame) { f.DisposeOp = DisposeOp(3) }, ErrInvalidDisposeOp},
+		{"blend", func(f *Frame) { f.BlendOp = BlendOp(2) }, ErrInvalidBlendOp},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := Frame{Image: solidImage(1, 1, color.RGBA{255, 0, 0, 255})}
+			tt.set(&f)
+			a := &APNG{Width: 1, Height: 1, Frames: []Frame{f}}
+			var buf bytes.Buffer
+			if err := Encode(a, &buf); !errors.Is(err, tt.want) {
+				t.Fatalf("got %v, want %v", err, tt.want)
+			}
+			if buf.Len() != 0 {
+				t.Errorf("wrote %d bytes before returning an error", buf.Len())
+			}
+		})
 	}
 }

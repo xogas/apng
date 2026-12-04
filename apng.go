@@ -4,7 +4,7 @@ Package apng provides a zero-dependency encoder and decoder for Animated PNG (AP
 Usage --- decode:
 
 	a, err := apng.Decode(r)
-	fmt.Printf("%d frames, canvas %d×%d\n", len(a.Frames), a.Width, a.Height)
+	fmt.Printf("%d frames, canvas %dx%d\n", len(a.Frames), a.Width, a.Height)
 
 Usage --- encode:
 
@@ -12,8 +12,9 @@ Usage --- encode:
 	err := apng.Encode(a, w)
 
 The encoder operates directly on zlib-compressed, PNG-filtered scanlines without
-the image/png round-trip. It always produces RGBA8 output. The decoder handles
-all PNG color types (0-6) and bit depths.
+the image/png round-trip. It always produces 8-bit RGBA PNG data. Decoded frames
+are *image.NRGBA. The decoder supports PNG color types 0, 2, 3, 4, and 6, with
+16-bit samples downscaled to 8-bit.
 */
 package apng
 
@@ -26,14 +27,15 @@ import (
 // APNG represents an animated PNG image.
 //
 // Encode: if Width or Height is zero, the encoder computes the canvas size
-// from the union of all frame bounds and writes it back to the struct.
+// from the union of all frame bounds and the optional default image. The
+// APNG value is not modified.
 //
 // Decode: Width and Height are populated from the IHDR chunk.
 type APNG struct {
 	Width, Height uint32
 	Frames        []Frame
 	LoopCount     uint32      // 0 = loop forever
-	Background    image.Image // optional static fallback for non-APNG viewers
+	Background    image.Image // optional default image for non-APNG viewers
 }
 
 // CompositeFrames returns the fully composited canvas for each display frame.
@@ -114,6 +116,8 @@ func (f *Frame) Delay() time.Duration {
 
 // Decode reads an APNG from r.
 //
+// Decoded frame images and the optional Background are *image.NRGBA.
+//
 // Returns ErrInvalidSignature, ErrNotAPNG, or a wrapped ErrCRCMismatch on failure.
 func Decode(r io.Reader) (*APNG, error) {
 	decoder, err := newDecoder(r)
@@ -121,16 +125,4 @@ func Decode(r io.Reader) (*APNG, error) {
 		return nil, err
 	}
 	return decoder.decode()
-}
-
-// Encode writes a to w in APNG format.
-//
-// All frames must have non-nil Image and non-negative offsets.
-// On return, apng.Width and apng.Height hold the canvas dimensions used.
-func Encode(apng *APNG, w io.Writer) error {
-	encoder, err := newEncoder(apng, w)
-	if err != nil {
-		return err
-	}
-	return encoder.encode()
 }

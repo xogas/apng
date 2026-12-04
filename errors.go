@@ -14,10 +14,13 @@ var (
 
 var (
 	ErrNoFrames           = errors.New("apng: no frames to encode")
+	ErrNilAPNG            = errors.New("apng: nil APNG")
 	ErrNilImage           = errors.New("apng: frame has nil Image")
 	ErrNegativeOffset     = errors.New("apng: frame has negative offset")
 	ErrZeroCanvas         = errors.New("apng: canvas size is zero")
 	ErrZeroImage          = errors.New("apng: image has zero dimensions")
 	ErrBackgroundSize     = errors.New("apng: background size does not match canvas")
 	ErrFrameOutsideCanvas = errors.New("apng: frame extends outside canvas")
+	ErrInvalidDisposeOp   = errors.New("apng: invalid DisposeOp")
+	ErrInvalidBlendOp     = errors.New("apng: invalid BlendOp")
 )

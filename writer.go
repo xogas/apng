@@ -7,144 +7,205 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image"
+	"image/draw"
 	"io"
 )
 
 type encoder struct {
-	w    io.Writer
-	apng *APNG
+	apng              *APNG
+	canvasW, canvasH  int
+	background        *image.NRGBA
+	backgroundPayload []byte
+	plans             []framePlan
 }
 
 type framePlan struct {
-	frame            Frame
-	zlibPayload      []byte
-	width, height    uint32
-	xOffset, yOffset uint32
-	nextPrevCanvas   *image.NRGBA
+	frame       Frame
+	zlibPayload []byte
+	blendRect   image.Rectangle
 }
 
-func newEncoder(apng *APNG, w io.Writer) (*encoder, error) {
-	if _, err := w.Write(pngHeader); err != nil {
-		return nil, fmt.Errorf("apng: write PNG signature: %w", err)
+func newEncoder(apng *APNG) (*encoder, error) {
+	if apng == nil {
+		return nil, ErrNilAPNG
 	}
-	return &encoder{apng: apng, w: w}, nil
-}
-
-func (e *encoder) encode() error {
-	if len(e.apng.Frames) == 0 {
-		return ErrNoFrames
+	if apng.Width > maxDimension || apng.Height > maxDimension {
+		return nil, fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, apng.Width, apng.Height)
 	}
-	for i, f := range e.apng.Frames {
+	if len(apng.Frames) == 0 {
+		return nil, ErrNoFrames
+	}
+	for i, f := range apng.Frames {
 		if f.Image == nil {
-			return fmt.Errorf("apng: frame %d: %w", i, ErrNilImage)
+			return nil, fmt.Errorf("apng: frame %d: %w", i, ErrNilImage)
 		}
 		if f.XOffset < 0 || f.YOffset < 0 {
-			return fmt.Errorf("apng: frame %d: %w (%d, %d)", i, ErrNegativeOffset, f.XOffset, f.YOffset)
+			return nil, fmt.Errorf("apng: frame %d: %w (%d, %d)", i, ErrNegativeOffset, f.XOffset, f.YOffset)
+		}
+		if f.DisposeOp > DisposeOpPrevious {
+			return nil, fmt.Errorf("apng: frame %d: %w (%d)", i, ErrInvalidDisposeOp, f.DisposeOp)
+		}
+		if f.BlendOp > BlendOpOver {
+			return nil, fmt.Errorf("apng: frame %d: %w (%d)", i, ErrInvalidBlendOp, f.BlendOp)
+		}
+		b := f.Bounds()
+		if b.Dx() == 0 || b.Dy() == 0 {
+			return nil, fmt.Errorf("apng: frame %d: %w", i, ErrZeroImage)
 		}
 	}
 
-	canvasW, canvasH := int(e.apng.Width), int(e.apng.Height)
-	if canvasW == 0 || canvasH == 0 {
-		for _, f := range e.apng.Frames {
-			if f.Image == nil {
-				continue
-			}
+	e := &encoder{apng: apng}
+	if apng.Background != nil {
+		e.background = toNRGBA(apng.Background)
+	}
+
+	canvasW, canvasH := int(apng.Width), int(apng.Height)
+	if apng.Width == 0 {
+		canvasW = 0
+		for _, f := range apng.Frames {
 			if r := f.XOffset + f.Image.Bounds().Dx(); r > canvasW {
 				canvasW = r
 			}
+		}
+		if e.background != nil {
+			if w := e.background.Bounds().Dx(); w > canvasW {
+				canvasW = w
+			}
+		}
+	}
+	if apng.Height == 0 {
+		canvasH = 0
+		for _, f := range apng.Frames {
 			if b := f.YOffset + f.Image.Bounds().Dy(); b > canvasH {
 				canvasH = b
 			}
 		}
-		if e.apng.Background != nil {
-			if w := e.apng.Background.Bounds().Dx(); w > canvasW {
-				canvasW = w
-			}
-			if h := e.apng.Background.Bounds().Dy(); h > canvasH {
+		if e.background != nil {
+			if h := e.background.Bounds().Dy(); h > canvasH {
 				canvasH = h
 			}
 		}
 	}
-	e.apng.Width, e.apng.Height = uint32(canvasW), uint32(canvasH)
-	if canvasW == 0 || canvasH == 0 {
-		return ErrZeroCanvas
+	if canvasW <= 0 || canvasH <= 0 {
+		return nil, ErrZeroCanvas
 	}
-	if e.apng.Background != nil {
-		b := e.apng.Background.Bounds()
+	if canvasW > maxDimension || canvasH > maxDimension {
+		return nil, fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, canvasW, canvasH)
+	}
+	if uint64(canvasW)*uint64(canvasH) > maxPixels {
+		return nil, fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, canvasW, canvasH)
+	}
+	if e.background != nil {
+		b := e.background.Bounds()
 		if b.Dx() != canvasW || b.Dy() != canvasH {
-			return fmt.Errorf("%w: background is %dx%d, canvas is %dx%d",
+			return nil, fmt.Errorf("%w: background is %dx%d, canvas is %dx%d",
 				ErrBackgroundSize, b.Dx(), b.Dy(), canvasW, canvasH)
 		}
 	}
 
-	if err := e.writeHeaderChunks(canvasW, canvasH, uint32(len(e.apng.Frames))); err != nil {
+	for i, f := range apng.Frames {
+		b := f.Bounds()
+		if b.Max.X > canvasW || b.Max.Y > canvasH {
+			return nil, fmt.Errorf("apng: frame %d: %w: frame %v exceeds canvas %dx%d",
+				i, ErrFrameOutsideCanvas, b, canvasW, canvasH)
+		}
+	}
+	e.canvasW, e.canvasH = canvasW, canvasH
+
+	if e.background != nil {
+		payload, err := encodeImageToZlib(e.background)
+		if err != nil {
+			return nil, fmt.Errorf("apng: encode background image: %w", err)
+		}
+		e.backgroundPayload = payload
+	}
+
+	canvas := image.NewNRGBA(image.Rect(0, 0, canvasW, canvasH))
+	for i, frame := range apng.Frames {
+		plan, src, err := e.planFrame(frame, canvas)
+		if err != nil {
+			return nil, fmt.Errorf("apng: plan frame %d: %w", i, err)
+		}
+		e.plans = append(e.plans, *plan)
+		updateCanvas(canvas, frame, src)
+	}
+	return e, nil
+}
+
+// Encode writes apng to w in APNG format.
+//
+// All frames must have a non-nil Image. Canvas dimensions are computed when
+// Width or Height is zero. The optional Background is written as the default
+// image and must match the canvas size. Encode does not modify apng.
+func Encode(apng *APNG, w io.Writer) error {
+	e, err := newEncoder(apng)
+	if err != nil {
+		return err
+	}
+	return e.write(w)
+}
+
+func (e *encoder) write(w io.Writer) error {
+	if err := writePNGSignature(w); err != nil {
+		return err
+	}
+	if err := e.writeHeaderChunks(w); err != nil {
 		return fmt.Errorf("apng: write header chunks: %w", err)
 	}
 
-	if e.apng.Background != nil {
-		payload, err := e.encodeImageToZlib(e.apng.Background)
-		if err != nil {
-			return fmt.Errorf("apng: encode background image: %w", err)
-		}
-		if err := writeChunk(e.w, chunkIDAT, payload); err != nil {
+	hasDefaultImage := e.background != nil
+	if hasDefaultImage {
+		if err := writeIDAT(w, e.backgroundPayload); err != nil {
 			return fmt.Errorf("apng: write background IDAT: %w", err)
 		}
 	}
 
-	var prevCanvas *image.NRGBA
 	var seq uint32
-
-	for i, frame := range e.apng.Frames {
-		plan, err := e.planFrame(frame, prevCanvas, canvasW, canvasH)
-		if err != nil {
-			return fmt.Errorf("apng: plan frame %d: %w", i, err)
-		}
-
-		if err := e.writeFCTL(plan, seq); err != nil {
+	for i, plan := range e.plans {
+		if err := writeFCTL(w, &plan, seq); err != nil {
 			return fmt.Errorf("apng: write fcTL for frame %d: %w", i, err)
 		}
 		seq++
 
 		switch {
-		case e.apng.Background != nil:
-			// The default image is not part of the animation.
-			if err := e.writeFDAT(plan.zlibPayload, seq); err != nil {
+		case hasDefaultImage:
+			// The default image is not part of the animation, so every
+			// animation frame, including frame 0, uses fdAT.
+			next, err := writeFDAT(w, plan.zlibPayload, seq)
+			if err != nil {
 				return fmt.Errorf("apng: write frame payload for frame %d: %w", i, err)
 			}
-			seq++
+			seq = next
 		case i == 0:
-			// Frame 0 uses IDAT — no sequence number.
-			if err := e.writeIDAT(plan.zlibPayload); err != nil {
+			// Frame 0 uses IDAT and has no sequence number.
+			if err := writeIDAT(w, plan.zlibPayload); err != nil {
 				return fmt.Errorf("apng: write frame payload for frame %d: %w", i, err)
 			}
 		default:
-			// Subsequent frames use fdAT with the next sequence number.
-			if err := e.writeFDAT(plan.zlibPayload, seq); err != nil {
+			next, err := writeFDAT(w, plan.zlibPayload, seq)
+			if err != nil {
 				return fmt.Errorf("apng: write frame payload for frame %d: %w", i, err)
 			}
-			seq++
+			seq = next
 		}
-
-		prevCanvas = plan.nextPrevCanvas
 	}
 
-	if err := writeChunk(e.w, chunkIEND, nil); err != nil {
+	if err := writeChunk(w, chunkIEND, nil); err != nil {
 		return fmt.Errorf("apng: write IEND: %w", err)
 	}
-
 	return nil
 }
 
-func (e *encoder) writeHeaderChunks(canvasW, canvasH int, frameCount uint32) error {
-	ihdr := makeIHDR(canvasW, canvasH)
-	if err := writeChunk(e.w, chunkIHDR, ihdr); err != nil {
+func (e *encoder) writeHeaderChunks(w io.Writer) error {
+	ihdr := makeIHDR(e.canvasW, e.canvasH)
+	if err := writeChunk(w, chunkIHDR, ihdr); err != nil {
 		return fmt.Errorf("apng: write IHDR: %w", err)
 	}
 
 	acTL := make([]byte, 8)
-	binary.BigEndian.PutUint32(acTL[0:4], frameCount)
+	binary.BigEndian.PutUint32(acTL[0:4], uint32(len(e.plans)))
 	binary.BigEndian.PutUint32(acTL[4:8], e.apng.LoopCount)
-	if err := writeChunk(e.w, chunkACTL, acTL); err != nil {
+	if err := writeChunk(w, chunkACTL, acTL); err != nil {
 		return fmt.Errorf("apng: write acTL: %w", err)
 	}
 	return nil
@@ -156,93 +217,132 @@ func makeIHDR(width, height int) []byte {
 	binary.BigEndian.PutUint32(ihdr[4:8], uint32(height))
 	ihdr[8] = 8 // RGBA8
 	ihdr[9] = 6
-	ihdr[10] = 0
-	ihdr[11] = 0
-	ihdr[12] = 0
 	return ihdr
 }
 
-func (e *encoder) planFrame(frame Frame, prevCanvas *image.NRGBA, canvasW, canvasH int) (*framePlan, error) {
-	currCanvas := compositeOnto(prevCanvas, canvasW, canvasH, frame)
+func (e *encoder) planFrame(frame Frame, canvas *image.NRGBA) (*framePlan, *image.NRGBA, error) {
+	src := toNRGBA(frame.Image)
+	bounds := frame.Bounds()
 
-	canvasRegion := diffRegion(prevCanvas, currCanvas)
+	prevRegion := image.NewNRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+	draw.Draw(prevRegion, prevRegion.Bounds(), canvas, bounds.Min, draw.Src)
+	currRegion := cloneNRGBA(prevRegion)
+	switch frame.BlendOp {
+	case BlendOpOver:
+		draw.Draw(currRegion, currRegion.Bounds(), src, image.Point{}, draw.Over)
+	default:
+		draw.Draw(currRegion, currRegion.Bounds(), src, image.Point{}, draw.Src)
+	}
 
-	rgba := toNRGBA(frame.Image)
+	localRegion := diffRegion(prevRegion, currRegion)
 
-	localRegion := image.Rect(
-		canvasRegion.Min.X-frame.XOffset,
-		canvasRegion.Min.Y-frame.YOffset,
-		canvasRegion.Max.X-frame.XOffset,
-		canvasRegion.Max.Y-frame.YOffset,
-	).Intersect(rgba.Bounds())
-
+	// DisposeOpBackground applies to the full fcTL rectangle. Cropping the
+	// frame would clear only the changed sub-rectangle on decode, so keep the
+	// full source rectangle for frames that use it.
+	if frame.DisposeOp == DisposeOpBackground {
+		localRegion = image.Rect(0, 0, bounds.Dx(), bounds.Dy())
+	}
 	if localRegion.Empty() {
 		// APNG forbids zero-size frames.
 		localRegion = image.Rect(0, 0, 1, 1)
 	}
 
-	subImage := cropNRGBA(rgba, localRegion)
-
-	payload, err := e.encodeImageToZlib(subImage)
+	subImage := cropNRGBA(src, localRegion)
+	payload, err := encodeImageToZlib(subImage)
 	if err != nil {
-		return nil, fmt.Errorf("encodeImageToZlib: %w", err)
+		return nil, nil, fmt.Errorf("encodeImageToZlib: %w", err)
 	}
 
-	return &framePlan{
-		frame:          frame,
-		zlibPayload:    payload,
-		width:          uint32(localRegion.Dx()),
-		height:         uint32(localRegion.Dy()),
-		xOffset:        uint32(frame.XOffset + localRegion.Min.X),
-		yOffset:        uint32(frame.YOffset + localRegion.Min.Y),
-		nextPrevCanvas: deriveNextPrevCanvas(frame, prevCanvas, currCanvas),
-	}, nil
+	blendRect := image.Rect(
+		frame.XOffset+localRegion.Min.X,
+		frame.YOffset+localRegion.Min.Y,
+		frame.XOffset+localRegion.Max.X,
+		frame.YOffset+localRegion.Max.Y,
+	)
+
+	plan := &framePlan{
+		frame:       frame,
+		zlibPayload: payload,
+		blendRect:   blendRect,
+	}
+	return plan, src, nil
 }
 
-func (e *encoder) writeFCTL(plan *framePlan, seq uint32) error {
+func updateCanvas(canvas *image.NRGBA, frame Frame, src *image.NRGBA) {
+	switch frame.DisposeOp {
+	case DisposeOpNone:
+		op := draw.Src
+		if frame.BlendOp == BlendOpOver {
+			op = draw.Over
+		}
+		draw.Draw(canvas, frame.Bounds(), src, image.Point{}, op)
+	case DisposeOpBackground:
+		clearRegionNRGBA(canvas, frame.Bounds())
+	}
+}
+
+func writeFCTL(w io.Writer, plan *framePlan, seq uint32) error {
 	payload := make([]byte, 26)
 	binary.BigEndian.PutUint32(payload[0:4], seq)
-	binary.BigEndian.PutUint32(payload[4:8], plan.width)
-	binary.BigEndian.PutUint32(payload[8:12], plan.height)
-	binary.BigEndian.PutUint32(payload[12:16], plan.xOffset)
-	binary.BigEndian.PutUint32(payload[16:20], plan.yOffset)
+	binary.BigEndian.PutUint32(payload[4:8], uint32(plan.blendRect.Dx()))
+	binary.BigEndian.PutUint32(payload[8:12], uint32(plan.blendRect.Dy()))
+	binary.BigEndian.PutUint32(payload[12:16], uint32(plan.blendRect.Min.X))
+	binary.BigEndian.PutUint32(payload[16:20], uint32(plan.blendRect.Min.Y))
 	binary.BigEndian.PutUint16(payload[20:22], plan.frame.DelayNum)
 	binary.BigEndian.PutUint16(payload[22:24], plan.frame.DelayDen)
 	payload[24] = uint8(plan.frame.DisposeOp)
 	payload[25] = uint8(plan.frame.BlendOp)
+	return writeChunk(w, chunkFCTL, payload)
+}
 
-	if err := writeChunk(e.w, chunkFCTL, payload); err != nil {
-		return fmt.Errorf("apng: write fcTL: %w", err)
+const maxChunkPayload = 1 << 20
+
+func writeIDAT(w io.Writer, payload []byte) error {
+	if len(payload) == 0 {
+		return writeChunk(w, chunkIDAT, nil)
+	}
+	for len(payload) > 0 {
+		n := min(len(payload), maxChunkPayload)
+		if err := writeChunk(w, chunkIDAT, payload[:n]); err != nil {
+			return err
+		}
+		payload = payload[n:]
 	}
 	return nil
 }
 
-func (e *encoder) writeIDAT(payload []byte) error {
-	return writeChunk(e.w, chunkIDAT, payload)
+func writeFDAT(w io.Writer, payload []byte, seq uint32) (uint32, error) {
+	if len(payload) == 0 {
+		buf := make([]byte, 4)
+		binary.BigEndian.PutUint32(buf, seq)
+		return seq + 1, writeChunk(w, chunkFDAT, buf)
+	}
+	for len(payload) > 0 {
+		n := min(len(payload), maxChunkPayload)
+		buf := make([]byte, 4+n)
+		binary.BigEndian.PutUint32(buf, seq)
+		copy(buf[4:], payload[:n])
+		if err := writeChunk(w, chunkFDAT, buf); err != nil {
+			return seq, err
+		}
+		seq++
+		payload = payload[n:]
+	}
+	return seq, nil
 }
 
-func (e *encoder) writeFDAT(payload []byte, seq uint32) error {
-	buf := make([]byte, 4+len(payload))
-	binary.BigEndian.PutUint32(buf[0:4], seq)
-	copy(buf[4:], payload)
-	return writeChunk(e.w, chunkFDAT, buf)
-}
-
-func (e *encoder) encodeImageToZlib(img image.Image) ([]byte, error) {
-	rgba := toNRGBA(img)
-	bounds := rgba.Bounds()
+func encodeImageToZlib(img image.Image) ([]byte, error) {
+	nrgba := toNRGBA(img)
+	bounds := nrgba.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
-
 	if w == 0 || h == 0 {
 		return nil, ErrZeroImage
 	}
 
 	const bpp = 4
-	stride := rgba.Stride
+	filtered := encodeFiltered(nrgba.Pix, h, nrgba.Stride, bpp)
 
-	filtered := encodeFiltered(rgba.Pix, h, stride, bpp)
-
-	// BestSpeed: diff-cropped frames don't benefit much from higher levels.
+	// BestSpeed: diff-cropped frames do not benefit much from higher levels.
 	var buf bytes.Buffer
 	zw, err := zlib.NewWriterLevel(&buf, flate.BestSpeed)
 	if err != nil {
@@ -254,6 +354,16 @@ func (e *encoder) encodeImageToZlib(img image.Image) ([]byte, error) {
 	if err := zw.Close(); err != nil {
 		return nil, fmt.Errorf("zlib close: %w", err)
 	}
-
 	return buf.Bytes(), nil
+}
+
+func writePNGSignature(w io.Writer) error {
+	n, err := w.Write(pngHeader)
+	if err != nil {
+		return fmt.Errorf("apng: write PNG signature: %w", err)
+	}
+	if n != len(pngHeader) {
+		return fmt.Errorf("apng: write PNG signature: %w", io.ErrShortWrite)
+	}
+	return nil
 }

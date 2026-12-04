@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"testing"
+	"time"
 )
 
 func solidImage(w, h int, c color.Color) *image.NRGBA {
@@ -138,21 +139,6 @@ func TestRoundTrip_SingleFrame(t *testing.T) {
 	})
 }
 
-func TestRoundTrip_SingleFrameComposite(t *testing.T) {
-	roundTripComposite(t, &APNG{
-		Width:  16,
-		Height: 16,
-		Frames: []Frame{
-			{
-				Image:    solidImage(16, 16, color.RGBA{255, 128, 64, 255}),
-				BlendOp:  BlendOpSource,
-				DelayNum: 100,
-				DelayDen: 1000,
-			},
-		},
-	})
-}
-
 func TestRoundTrip_MultipleFramesSource(t *testing.T) {
 	roundTrip(t, &APNG{
 		Width:  32,
@@ -254,12 +240,20 @@ func TestRoundTrip_AutoCanvas(t *testing.T) {
 		},
 	}
 	// Auto canvas should expand to cover the union of frame bounds.
-	// frame[0]: (0,0)-(10,20), frame[1]: (15,10)-(20,15) → union: 20×20
-	if err := Encode(a, &bytes.Buffer{}); err != nil {
+	// frame[0]: (0,0)-(10,20), frame[1]: (15,10)-(20,15) -> union: 20x20
+	var buf bytes.Buffer
+	if err := Encode(a, &buf); err != nil {
 		t.Fatalf("Encode: %v", err)
 	}
-	if a.Width != 20 || a.Height != 20 {
-		t.Errorf("auto canvas: got %dx%d, want 20x20", a.Width, a.Height)
+	if a.Width != 0 || a.Height != 0 {
+		t.Errorf("Encode mutated canvas: got %dx%d, want 0x0", a.Width, a.Height)
+	}
+	got, err := Decode(&buf)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if got.Width != 20 || got.Height != 20 {
+		t.Errorf("auto canvas: got %dx%d, want 20x20", got.Width, got.Height)
 	}
 }
 
@@ -418,6 +412,35 @@ func TestRoundTrip_DisposeBackground(t *testing.T) {
 	})
 }
 
+func TestRoundTrip_DisposeBackgroundPartialChange(t *testing.T) {
+	// Frame 1 changes only one pixel, but DisposeOpBackground must clear the
+	// full frame rectangle before frame 2 is composited.
+	changed := solidImage(4, 4, color.RGBA{255, 0, 0, 255})
+	changed.Set(0, 0, color.RGBA{0, 255, 0, 255})
+	a := &APNG{
+		Width:  4,
+		Height: 4,
+		Frames: []Frame{
+			{
+				Image:     solidImage(4, 4, color.RGBA{255, 0, 0, 255}),
+				BlendOp:   BlendOpSource,
+				DisposeOp: DisposeOpNone,
+			},
+			{
+				Image:     changed,
+				BlendOp:   BlendOpSource,
+				DisposeOp: DisposeOpBackground,
+			},
+			{
+				Image:     solidImage(4, 4, color.NRGBA{0, 0, 255, 128}),
+				BlendOp:   BlendOpOver,
+				DisposeOp: DisposeOpNone,
+			},
+		},
+	}
+	roundTripComposite(t, a)
+}
+
 func TestRoundTrip_AllAlphaValues(t *testing.T) {
 	alphas := []uint8{0, 1, 64, 127, 128, 192, 255}
 	for _, alpha := range alphas {
@@ -501,17 +524,17 @@ func TestFrameBounds(t *testing.T) {
 func TestFrameDelay(t *testing.T) {
 	tests := []struct {
 		num, den uint16
-		want     string
+		want     time.Duration
 	}{
-		{100, 1000, "100ms"},
-		{1, 50, "20ms"},
-		{0, 0, "0s"},
-		{0, 100, "0s"},
-		{1, 0, "10ms"}, // den == 0 → treated as 100
+		{100, 1000, 100 * time.Millisecond},
+		{1, 50, 20 * time.Millisecond},
+		{0, 0, 0},
+		{0, 100, 0},
+		{1, 0, 10 * time.Millisecond}, // den == 0 is treated as 100
 	}
 	for _, tt := range tests {
 		f := Frame{DelayNum: tt.num, DelayDen: tt.den}
-		if got := f.Delay().String(); got != tt.want {
+		if got := f.Delay(); got != tt.want {
 			t.Errorf("Delay(%d,%d) = %s, want %s", tt.num, tt.den, got, tt.want)
 		}
 	}
