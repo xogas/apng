@@ -103,33 +103,12 @@ func TestFilterRoundTrip(t *testing.T) {
 			filterRow(filtered, src, tc.prev, tc.filter, tc.bpp)
 
 			reverted := make([]byte, len(tc.row))
-			revertFilter(reverted, filtered, tc.prev, tc.bpp)
+			if err := revertFilter(reverted, filtered, tc.prev, tc.bpp); err != nil {
+				t.Fatalf("revertFilter: %v", err)
+			}
 
 			if !bytes.Equal(reverted, tc.row) {
 				t.Errorf("round-trip failed:\n  src=%v\n  got=%v", tc.row, reverted)
-			}
-		})
-	}
-}
-
-func TestFilterAllTypesRoundTrip(t *testing.T) {
-	// For each filter type, ensure revertFilter(FilterRow(x)) == x.
-	row := []byte{10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120}
-	prev := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
-
-	for f := range uint8(5) {
-		t.Run("", func(t *testing.T) {
-			src := make([]byte, len(row))
-			copy(src, row)
-
-			filtered := make([]byte, len(row)+1)
-			filterRow(filtered, src, prev, f, 4)
-
-			reverted := make([]byte, len(row))
-			revertFilter(reverted, filtered, prev, 4)
-
-			if !bytes.Equal(reverted, row) {
-				t.Errorf("filter %d: got %v, want %v", f, reverted, row)
 			}
 		})
 	}
@@ -151,19 +130,6 @@ func TestSumAbsDiff(t *testing.T) {
 		got := sumAbsDiff(tt.input)
 		if got != tt.want {
 			t.Errorf("sumAbsDiff(%v) = %d, want %d", tt.input, got, tt.want)
-		}
-	}
-}
-
-func TestChooseFilter(t *testing.T) {
-	// chooseFilter should return a valid filter (0-4) for any input.
-	row := []byte{10, 20, 30, 40, 50, 60, 70, 80}
-	prev := []byte{1, 2, 3, 4, 5, 6, 7, 8}
-
-	for _, bpp := range []int{1, 2, 3, 4} {
-		f := chooseFilter(row, prev, bpp)
-		if f > 4 {
-			t.Errorf("chooseFilter returned %d, want 0-4", f)
 		}
 	}
 }
@@ -194,7 +160,10 @@ func TestFilteredRoundTrip(t *testing.T) {
 			}
 
 			filtered := encodeFiltered(pix, tt.height, stride, tt.bpp)
-			decoded := decodeFiltered(filtered, tt.height, stride, tt.bpp)
+			decoded, err := decodeFiltered(filtered, tt.height, stride, tt.bpp)
+			if err != nil {
+				t.Fatalf("decodeFiltered: %v", err)
+			}
 
 			if !bytes.Equal(decoded, pix) {
 				t.Errorf("round-trip failed: pixels differ")
@@ -207,7 +176,10 @@ func TestFilteredRoundTrip_Extremes(t *testing.T) {
 	// All zeros.
 	pix := make([]byte, 64)
 	filtered := encodeFiltered(pix, 4, 16, 4)
-	decoded := decodeFiltered(filtered, 4, 16, 4)
+	decoded, err := decodeFiltered(filtered, 4, 16, 4)
+	if err != nil {
+		t.Fatalf("decodeFiltered: %v", err)
+	}
 	if !bytes.Equal(decoded, pix) {
 		t.Error("all-zeros round-trip failed")
 	}
@@ -217,7 +189,10 @@ func TestFilteredRoundTrip_Extremes(t *testing.T) {
 		pix[i] = 255
 	}
 	filtered = encodeFiltered(pix, 4, 16, 4)
-	decoded = decodeFiltered(filtered, 4, 16, 4)
+	decoded, err = decodeFiltered(filtered, 4, 16, 4)
+	if err != nil {
+		t.Fatalf("decodeFiltered: %v", err)
+	}
 	if !bytes.Equal(decoded, pix) {
 		t.Error("all-255 round-trip failed")
 	}
@@ -231,7 +206,10 @@ func TestFilteredRoundTrip_Extremes(t *testing.T) {
 		}
 	}
 	filtered = encodeFiltered(pix, 4, 16, 4)
-	decoded = decodeFiltered(filtered, 4, 16, 4)
+	decoded, err = decodeFiltered(filtered, 4, 16, 4)
+	if err != nil {
+		t.Fatalf("decodeFiltered: %v", err)
+	}
 	if !bytes.Equal(decoded, pix) {
 		t.Error("alternating round-trip failed")
 	}

@@ -1,5 +1,9 @@
 package apng
 
+import (
+	"fmt"
+)
+
 func paethPredictor(a, b, c byte) byte {
 	pi := int(a) + int(b) - int(c)
 	pa := pi - int(a)
@@ -80,11 +84,23 @@ func filterRow(dst, src, prev []byte, filter uint8, bpp int) {
 	}
 }
 
-func revertFilter(dst, filtered, prev []byte, bpp int) {
+func revertFilter(dst, filtered, prev []byte, bpp int) error {
+	if len(filtered) == 0 {
+		return fmt.Errorf("%w: empty filtered row", ErrInvalidFilter)
+	}
 	filter := filtered[0]
 	src := filtered[1:]
+	if len(dst) != len(src) {
+		return fmt.Errorf("%w: row length mismatch", ErrInvalidChunk)
+	}
 	if bpp < 1 {
-		bpp = 1
+		return fmt.Errorf("%w: invalid bytes per pixel %d", ErrInvalidChunk, bpp)
+	}
+	if len(src) < bpp {
+		return fmt.Errorf("%w: row shorter than bytes per pixel", ErrInvalidChunk)
+	}
+	if prev != nil && len(prev) != len(src) {
+		return fmt.Errorf("%w: previous row length mismatch", ErrInvalidChunk)
 	}
 
 	switch filter {
@@ -135,7 +151,11 @@ func revertFilter(dst, filtered, prev []byte, bpp int) {
 				dst[i] = src[i] + paethPredictor(dst[i-bpp], prev[i], prev[i-bpp])
 			}
 		}
+
+	default:
+		return fmt.Errorf("%w: filter type %d", ErrInvalidFilter, filter)
 	}
+	return nil
 }
 
 // sumAbsDiff treats each byte as a signed (two's complement) value.
@@ -181,14 +201,27 @@ func encodeFiltered(pix []byte, height, stride, bpp int) []byte {
 	return out
 }
 
-func decodeFiltered(filtered []byte, height, stride, bpp int) []byte {
+func decodeFiltered(filtered []byte, height, stride, bpp int) ([]byte, error) {
+	if height <= 0 || stride <= 0 {
+		return nil, fmt.Errorf("%w: invalid frame dimensions", ErrInvalidChunk)
+	}
+	rowBytes := uint64(stride) + 1
+	if uint64(height)*rowBytes != uint64(len(filtered)) {
+		return nil, fmt.Errorf("%w: filtered data length mismatch", ErrInvalidChunk)
+	}
+	if uint64(height)*uint64(stride) > uint64(int(^uint(0)>>1)) {
+		return nil, fmt.Errorf("%w: frame data too large", ErrImageTooLarge)
+	}
+
 	pix := make([]byte, height*stride)
 	var prev []byte
 	for y := range height {
 		filtRow := filtered[y*(stride+1) : (y+1)*(stride+1)]
 		row := pix[y*stride : (y+1)*stride]
-		revertFilter(row, filtRow, prev, bpp)
+		if err := revertFilter(row, filtRow, prev, bpp); err != nil {
+			return nil, fmt.Errorf("apng: row %d: %w", y, err)
+		}
 		prev = row
 	}
-	return pix
+	return pix, nil
 }

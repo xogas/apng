@@ -8,6 +8,7 @@ import (
 	"errors"
 	"hash/crc32"
 	"image/color"
+	"io"
 	"testing"
 )
 
@@ -210,7 +211,7 @@ func TestDecode_CRCMismatch(t *testing.T) {
 	ihdr := buildIHDR(8, 8, 8, 6)
 	data := buildPNGSignature()
 	data = append(data, buildPNGChunk("IHDR", ihdr)...)
-	// Corrupt the length field of the next chunk to cause CRC mismatch.
+	// Corrupt the type byte of the next chunk to cause a CRC mismatch.
 	raw := buildPNGChunk("IEND", nil)
 	raw[4] ^= 0xFF // corrupt the type byte
 	data = append(data, raw...)
@@ -295,12 +296,41 @@ func TestDecode_MultipleIDATBuffers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Read it back — the test is that decode succeeds.
-	got, err := Decode(&buf)
+	// Split every IDAT chunk into two chunks.
+	var split bytes.Buffer
+	split.Write(buf.Bytes()[:8])
+	r := bytes.NewReader(buf.Bytes()[8:])
+	for {
+		typ, payload, err := readChunk(r)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("readChunk: %v", err)
+		}
+		if typ == "IDAT" && len(payload) > 1 {
+			mid := len(payload) / 2
+			if err := writeChunk(&split, typ, payload[:mid]); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeChunk(&split, typ, payload[mid:]); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := writeChunk(&split, typ, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := Decode(&split)
 	if err != nil {
 		t.Fatalf("Decode multi-IDAT: %v", err)
 	}
 	if len(got.Frames) != 1 {
 		t.Fatalf("got %d frames, want 1", len(got.Frames))
+	}
+	if got := got.CompositeFrames()[0].NRGBAAt(0, 0); got != (color.NRGBA{100, 150, 200, 255}) {
+		t.Errorf("pixel: got %v", got)
 	}
 }
