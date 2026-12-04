@@ -77,9 +77,6 @@ func (b *frameBuffers) dataLimit(ihdr *ihdrData, maxData uint64) uint64 {
 		return 0
 	}
 	raw := uint64(height) * (uint64(stride) + 1)
-	limit := raw + raw/8 + (1 << 20)
-	if limit > maxData {
-		limit = maxData
-	}
+	limit := min(raw+raw/8+(1<<20), maxData)
 	return limit
 }

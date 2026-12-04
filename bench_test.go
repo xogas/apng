@@ -13,8 +13,8 @@ func benchImage(w, h int, kind string) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	switch kind {
 	case "gradient":
-		for y := 0; y < h; y++ {
-			for x := 0; x < w; x++ {
+		for y := range h {
+			for x := range w {
 				img.SetNRGBA(x, y, color.NRGBA{R: uint8(x), G: uint8(y), B: uint8(x + y), A: 255})
 			}
 		}
