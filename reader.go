@@ -3,10 +3,8 @@ package apng
 import (
 	"bufio"
 	"bytes"
-	"compress/zlib"
 	"encoding/binary"
 	"fmt"
-	"image"
 	"image/color"
 	"io"
 )
@@ -45,49 +43,6 @@ type decoder struct {
 	curRawFrame   *rawFrame
 	frameUsesIDAT bool
 	curDataKind   dataKind
-}
-
-type ihdrData struct {
-	width, height       uint32
-	bitDepth, colorType uint8
-	palette             []color.NRGBA
-	hasTRNS             bool
-	trnsGray            uint16 // color type 0
-	trnsR, trnsG, trnsB uint16 // color type 2
-}
-
-func (ih *ihdrData) bytesPerPixel() int {
-	switch ih.colorType {
-	case 0:
-		return int((ih.bitDepth + 7) / 8)
-	case 2:
-		return 3 * int(ih.bitDepth/8)
-	case 3:
-		return 1
-	case 4:
-		return 2 * int(ih.bitDepth/8)
-	case 6:
-		return 4 * int(ih.bitDepth/8)
-	default:
-		return 0
-	}
-}
-
-func (ih *ihdrData) stride(width int) int {
-	switch ih.colorType {
-	case 0:
-		return (int(ih.bitDepth)*width + 7) / 8
-	case 2:
-		return 3 * int(ih.bitDepth/8) * width
-	case 3:
-		return (int(ih.bitDepth)*width + 7) / 8
-	case 4:
-		return 2 * int(ih.bitDepth/8) * width
-	case 6:
-		return 4 * int(ih.bitDepth/8) * width
-	default:
-		return 0
-	}
 }
 
 func newDecoder(r io.Reader, opts DecodeOptions) (*decoder, error) {
@@ -590,54 +545,4 @@ func (d *decoder) parseIEND(data []byte) error {
 		return fmt.Errorf("%w: APNG has no frames", ErrInvalidChunk)
 	}
 	return nil
-}
-
-func (d *decoder) decodeImageData(width, height uint32, buffers [][]byte) (*image.NRGBA, error) {
-	if d.ihdr == nil {
-		return nil, fmt.Errorf("%w: image data before IHDR", ErrInvalidChunk)
-	}
-	if width == 0 || height == 0 {
-		return nil, fmt.Errorf("%w: zero image dimensions", ErrInvalidChunk)
-	}
-	if uint64(width)*uint64(height) > d.limits.pixels {
-		return nil, fmt.Errorf("%w: image is %dx%d", ErrImageTooLarge, width, height)
-	}
-
-	stride := d.ihdr.stride(int(width))
-	if stride <= 0 {
-		return nil, fmt.Errorf("%w: invalid row stride", ErrInvalidChunk)
-	}
-	rowBytes := uint64(stride) + 1
-	total := uint64(height) * rowBytes
-	if total > uint64(int(^uint(0)>>1)) {
-		return nil, fmt.Errorf("%w: filtered image too large", ErrImageTooLarge)
-	}
-	if uint64(height)*uint64(stride) > uint64(int(^uint(0)>>1)) {
-		return nil, fmt.Errorf("%w: image too large", ErrImageTooLarge)
-	}
-
-	readers := make([]io.Reader, len(buffers))
-	for i, b := range buffers {
-		readers[i] = bytes.NewReader(b)
-	}
-	zr, err := zlib.NewReader(io.MultiReader(readers...))
-	if err != nil {
-		return nil, fmt.Errorf("zlib init: %w", err)
-	}
-	defer zr.Close() //nolint: errcheck
-
-	filtered := make([]byte, int(total))
-	if _, err := io.ReadFull(zr, filtered); err != nil {
-		return nil, fmt.Errorf("zlib read: %w", err)
-	}
-	const maxDrain = 1 << 20
-	if _, err := io.CopyN(io.Discard, zr, maxDrain); err != nil && err != io.EOF {
-		return nil, fmt.Errorf("zlib drain: %w", err)
-	}
-
-	pix, err := decodeFiltered(filtered, int(height), stride, d.ihdr.bytesPerPixel())
-	if err != nil {
-		return nil, err
-	}
-	return nrgbaFromRawPixels(pix, int(width), int(height), d.ihdr)
 }

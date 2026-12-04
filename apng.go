@@ -2,7 +2,6 @@ package apng
 
 import (
 	"image"
-	"io"
 	"time"
 )
 
@@ -94,25 +93,4 @@ func (f *Frame) Delay() time.Duration {
 		den = 100
 	}
 	return time.Duration(f.DelayNum) * time.Second / time.Duration(den)
-}
-
-// Decode reads an APNG from r using the default resource limits.
-//
-// Decoded frame images and the optional Background are *image.NRGBA.
-//
-// Returns ErrInvalidSignature, ErrNotAPNG, or a wrapped ErrCRCMismatch on failure.
-func Decode(r io.Reader) (*APNG, error) {
-	return DecodeWithOptions(r, DecodeOptions{})
-}
-
-// DecodeWithOptions is like Decode but uses opts to override the default
-// resource limits. A zero field in opts keeps that limit's default.
-//
-// Exceeding a limit returns ErrImageTooLarge or ErrTooManyFrames.
-func DecodeWithOptions(r io.Reader, opts DecodeOptions) (*APNG, error) {
-	decoder, err := newDecoder(r, opts)
-	if err != nil {
-		return nil, err
-	}
-	return decoder.decode()
 }

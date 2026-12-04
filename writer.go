@@ -169,19 +169,6 @@ func planFrames(zw *zlib.Writer, frames []Frame, canvasW, canvasH int) ([]frameP
 	return plans, nil
 }
 
-// Encode writes apng to w in APNG format.
-//
-// All frames must have a non-nil Image. Canvas dimensions are computed when
-// Width or Height is zero. The optional Background is written as the default
-// image and must match the canvas size. Encode does not modify apng.
-func Encode(apng *APNG, w io.Writer) error {
-	e, err := newEncoder(apng)
-	if err != nil {
-		return err
-	}
-	return e.write(w)
-}
-
 func (e *encoder) write(w io.Writer) error {
 	if err := writePNGSignature(w); err != nil {
 		return err
