@@ -15,4 +15,5 @@ var (
 	ErrNegativeOffset = errors.New("apng: frame has negative offset")
 	ErrZeroCanvas     = errors.New("apng: canvas size is zero")
 	ErrZeroImage      = errors.New("apng: image has zero dimensions")
+	ErrBackgroundSize = errors.New("apng: background size does not match canvas")
 )

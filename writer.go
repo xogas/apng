@@ -56,10 +56,25 @@ func (e *encoder) encode() error {
 				canvasH = b
 			}
 		}
+		if e.apng.Background != nil {
+			if w := e.apng.Background.Bounds().Dx(); w > canvasW {
+				canvasW = w
+			}
+			if h := e.apng.Background.Bounds().Dy(); h > canvasH {
+				canvasH = h
+			}
+		}
 	}
 	e.apng.Width, e.apng.Height = uint32(canvasW), uint32(canvasH)
 	if canvasW == 0 || canvasH == 0 {
 		return ErrZeroCanvas
+	}
+	if e.apng.Background != nil {
+		b := e.apng.Background.Bounds()
+		if b.Dx() != canvasW || b.Dy() != canvasH {
+			return fmt.Errorf("%w: background is %dx%d, canvas is %dx%d",
+				ErrBackgroundSize, b.Dx(), b.Dy(), canvasW, canvasH)
+		}
 	}
 
 	if err := e.writeHeaderChunks(canvasW, canvasH, uint32(len(e.apng.Frames))); err != nil {
@@ -90,12 +105,19 @@ func (e *encoder) encode() error {
 		}
 		seq++
 
-		if i == 0 {
+		switch {
+		case e.apng.Background != nil:
+			// The default image is not part of the animation.
+			if err := e.writeFDAT(plan.zlibPayload, seq); err != nil {
+				return fmt.Errorf("apng: write frame payload for frame %d: %w", i, err)
+			}
+			seq++
+		case i == 0:
 			// Frame 0 uses IDAT — no sequence number.
 			if err := e.writeIDAT(plan.zlibPayload); err != nil {
 				return fmt.Errorf("apng: write frame payload for frame %d: %w", i, err)
 			}
-		} else {
+		default:
 			// Subsequent frames use fdAT with the next sequence number.
 			if err := e.writeFDAT(plan.zlibPayload, seq); err != nil {
 				return fmt.Errorf("apng: write frame payload for frame %d: %w", i, err)

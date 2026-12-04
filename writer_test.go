@@ -2,8 +2,10 @@ package apng
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
+	"io"
 	"testing"
 )
 
@@ -191,5 +193,62 @@ func TestEncode_FDATSequence(t *testing.T) {
 	}
 	if len(got.Frames) != 3 {
 		t.Fatalf("got %d frames, want 3", len(got.Frames))
+	}
+}
+
+func TestEncode_BackgroundChunkOrder(t *testing.T) {
+	a := &APNG{
+		Width:      8,
+		Height:     8,
+		Background: solidImage(8, 8, color.RGBA{128, 128, 128, 255}),
+		Frames: []Frame{
+			{Image: solidImage(4, 4, color.RGBA{255, 0, 0, 255})},
+			{Image: solidImage(4, 4, color.RGBA{0, 255, 0, 255}), XOffset: 4, YOffset: 4},
+		},
+	}
+	var buf bytes.Buffer
+	if err := Encode(a, &buf); err != nil {
+		t.Fatal(err)
+	}
+	r := bytes.NewReader(buf.Bytes()[8:])
+	var types []string
+	idat := 0
+	for {
+		typ, _, err := readChunk(r)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		types = append(types, typ)
+		if typ == "IDAT" {
+			idat++
+		}
+	}
+	want := []string{"IHDR", "acTL", "IDAT", "fcTL", "fdAT", "fcTL", "fdAT", "IEND"}
+	if len(types) != len(want) {
+		t.Fatalf("chunk order: got %v, want %v", types, want)
+	}
+	for i := range want {
+		if types[i] != want[i] {
+			t.Fatalf("chunk order: got %v, want %v", types, want)
+		}
+	}
+	if idat != 1 {
+		t.Errorf("got %d IDAT chunks, want 1", idat)
+	}
+}
+
+func TestEncode_BackgroundSizeMismatch(t *testing.T) {
+	a := &APNG{
+		Width:      8,
+		Height:     8,
+		Background: solidImage(4, 4, color.RGBA{128, 128, 128, 255}),
+		Frames:     []Frame{{Image: solidImage(1, 1, color.RGBA{255, 0, 0, 255})}},
+	}
+	var buf bytes.Buffer
+	if err := Encode(a, &buf); !errors.Is(err, ErrBackgroundSize) {
+		t.Fatalf("got %v, want ErrBackgroundSize", err)
 	}
 }
