@@ -65,6 +65,23 @@ func TestEncode_ZeroCanvas(t *testing.T) {
 	}
 }
 
+func TestEncode_NegativeCanvas(t *testing.T) {
+	a := &APNG{
+		Width:  -1,
+		Height: 8,
+		Frames: []Frame{
+			{Image: solidImage(1, 1, color.RGBA{255, 0, 0, 255}), BlendOp: BlendOpSource},
+		},
+	}
+	var buf bytes.Buffer
+	if err := Encode(a, &buf); !errors.Is(err, ErrNegativeDimension) {
+		t.Fatalf("got %v, want ErrNegativeDimension", err)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("Encode wrote %d bytes before returning an error", buf.Len())
+	}
+}
+
 func TestEncode_IHDRContent(t *testing.T) {
 	var buf bytes.Buffer
 	a := &APNG{
