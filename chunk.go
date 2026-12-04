@@ -30,19 +30,23 @@ type rawFrame struct {
 	blendOp            uint8
 }
 
-// maxChunkData caps the data portion of a single PNG chunk. 100 MiB is enough
-// for large frames (e.g. 5120×5120 RGBA) while preventing OOM on a
-// malicious length field.
+// maxChunkData is the default cap on the data portion of a single PNG chunk.
+// 100 MiB is enough for large frames (e.g. 5120x5120 RGBA) while preventing OOM
+// on a malicious length field.
 const maxChunkData = 100 << 20
 
 // readChunk reads and CRC-validates one PNG chunk. Returns io.EOF at end of stream.
 func readChunk(r io.Reader) (typ string, data []byte, err error) {
+	return readChunkLimit(r, maxChunkData)
+}
+
+func readChunkLimit(r io.Reader, maxData uint64) (typ string, data []byte, err error) {
 	var length uint32
 	if err = binary.Read(r, binary.BigEndian, &length); err != nil {
 		return
 	}
-	if length > maxChunkData {
-		err = fmt.Errorf("apng: chunk data too large (%d bytes)", length)
+	if uint64(length) > maxData {
+		err = fmt.Errorf("%w: chunk data length %d exceeds limit %d", ErrImageTooLarge, length, maxData)
 		return
 	}
 	h := crc32.NewIEEE()

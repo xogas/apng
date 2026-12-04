@@ -49,7 +49,7 @@ func newDecoder(r io.Reader, opts DecodeOptions) (*decoder, error) {
 func (d *decoder) decode() (*APNG, error) {
 	first := true
 	for {
-		typ, data, err := readChunk(d.r)
+		typ, data, err := readChunkLimit(d.r, d.limits.chunkData)
 		if err == io.EOF {
 			return nil, fmt.Errorf("apng: missing IEND: %w", io.ErrUnexpectedEOF)
 		}

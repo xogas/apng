@@ -42,6 +42,7 @@ func TestDecodeWithOptions(t *testing.T) {
 		{"max pixels", DecodeOptions{MaxPixels: 63}, ErrImageTooLarge},
 		{"max frames", DecodeOptions{MaxFrames: 1}, ErrTooManyFrames},
 		{"max frame data", DecodeOptions{MaxFrameData: 1}, ErrImageTooLarge},
+		{"max chunk data", DecodeOptions{MaxChunkData: 1}, ErrImageTooLarge},
 		{"max total pixels", DecodeOptions{MaxTotalPixels: 127}, ErrImageTooLarge},
 	}
 	for _, tt := range tests {

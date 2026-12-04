@@ -85,7 +85,7 @@ for i, img := range a.CompositeFrames() {
 - `DelayDen == 0` is treated as 100, as required by APNG.
 - Frames must have a non-nil `Image`, non-negative offsets, and fit inside the canvas.
 - `Background` is written as the APNG default image and must match the canvas size. Animation frames then use `fdAT` chunks. Animation frames are composited from a transparent canvas; `Background` is only the fallback for non-APNG viewers.
-- `Decode` enforces default limits on canvas size, frame size, frame count, compressed image data, and total decoded pixels. `DecodeWithOptions` overrides individual limits; zero fields keep their defaults. Inputs outside the active limits return `ErrImageTooLarge` or `ErrTooManyFrames`.
+- `Decode` enforces default limits on canvas size, frame size, frame count, compressed image data, chunk size, and total decoded pixels. `DecodeWithOptions` overrides individual limits; zero fields keep their defaults. Inputs outside the active limits return `ErrImageTooLarge` or `ErrTooManyFrames`.
 - An `APNG` value must not be mutated concurrently with `Encode` or `CompositeFrames`.
 
 ## License
