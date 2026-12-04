@@ -8,18 +8,22 @@ import (
 	"io"
 )
 
-func (d *decoder) decodeImageData(width, height uint32, buffers [][]byte) (*image.NRGBA, error) {
-	if d.ihdr == nil {
+type imageDecoder struct {
+	limits decodeLimits
+}
+
+func (id *imageDecoder) decode(ihdr *ihdrData, width, height uint32, buffers [][]byte) (*image.NRGBA, error) {
+	if ihdr == nil {
 		return nil, fmt.Errorf("%w: image data before IHDR", ErrInvalidChunk)
 	}
 	if width == 0 || height == 0 {
 		return nil, fmt.Errorf("%w: zero image dimensions", ErrInvalidChunk)
 	}
-	if uint64(width)*uint64(height) > d.limits.pixels {
+	if uint64(width)*uint64(height) > id.limits.pixels {
 		return nil, fmt.Errorf("%w: image is %dx%d", ErrImageTooLarge, width, height)
 	}
 
-	stride := d.ihdr.stride(int(width))
+	stride := ihdr.stride(int(width))
 	if stride <= 0 {
 		return nil, fmt.Errorf("%w: invalid row stride", ErrInvalidChunk)
 	}
@@ -51,9 +55,9 @@ func (d *decoder) decodeImageData(width, height uint32, buffers [][]byte) (*imag
 		return nil, fmt.Errorf("zlib drain: %w", err)
 	}
 
-	pix, err := decodeFiltered(filtered, int(height), stride, d.ihdr.bytesPerPixel())
+	pix, err := decodeFiltered(filtered, int(height), stride, ihdr.bytesPerPixel())
 	if err != nil {
 		return nil, err
 	}
-	return nrgbaFromRawPixels(pix, int(width), int(height), d.ihdr)
+	return nrgbaFromRawPixels(pix, int(width), int(height), ihdr)
 }

@@ -9,20 +9,14 @@ import (
 	"io"
 )
 
-type dataKind uint8
-
-const (
-	dataNone dataKind = iota
-	dataIDAT
-	dataFDAT
-)
-
 type decoder struct {
 	r    io.Reader
 	ihdr *ihdrData
 	apng *APNG
 
-	limits decodeLimits
+	limits  decodeLimits
+	buffers frameBuffers
+	images  imageDecoder
 
 	seenIHDR bool
 	seenACTL bool
@@ -34,15 +28,6 @@ type decoder struct {
 	frameCount  uint32
 	totalPixels uint64
 	nextSeq     uint32
-
-	defaultData    [][]byte
-	defaultDataLen int
-	frameData      [][]byte
-	frameDataLen   int
-
-	curRawFrame   *rawFrame
-	frameUsesIDAT bool
-	curDataKind   dataKind
 }
 
 func newDecoder(r io.Reader, opts DecodeOptions) (*decoder, error) {
@@ -53,7 +38,12 @@ func newDecoder(r io.Reader, opts DecodeOptions) (*decoder, error) {
 	if !bytes.Equal(sig, pngHeader) {
 		return nil, ErrInvalidSignature
 	}
-	return &decoder{r: bufio.NewReader(r), limits: opts.limits()}, nil
+	limits := opts.limits()
+	return &decoder{
+		r:      bufio.NewReader(r),
+		limits: limits,
+		images: imageDecoder{limits: limits},
+	}, nil
 }
 
 func (d *decoder) decode() (*APNG, error) {
@@ -339,11 +329,7 @@ func (d *decoder) parseFCTL(data []byte) error {
 		return err
 	}
 
-	d.curRawFrame = rf
-	d.frameUsesIDAT = d.frameCount == 0 && !d.seenIDAT
-	d.frameData = nil
-	d.frameDataLen = 0
-	d.curDataKind = dataNone
+	d.buffers.beginFrame(rf, d.frameCount == 0, d.seenIDAT)
 	return nil
 }
 
@@ -380,27 +366,27 @@ func (d *decoder) parseIDAT(data []byte) error {
 		return fmt.Errorf("%w: indexed image requires PLTE before IDAT", ErrInvalidChunk)
 	}
 
-	if d.curRawFrame == nil {
+	if d.buffers.curRawFrame == nil {
 		if d.apng != nil && d.frameCount > 0 {
 			return fmt.Errorf("%w: IDAT after animation frames", ErrInvalidChunk)
 		}
-		if err := d.appendData(&d.defaultData, &d.defaultDataLen, data); err != nil {
+		if err := d.buffers.appendDefault(d.ihdr, data, d.limits.frameData); err != nil {
 			return err
 		}
 		d.seenIDAT = true
 		return nil
 	}
 
-	if d.frameCount != 0 || !d.frameUsesIDAT {
+	if d.frameCount != 0 || !d.buffers.frameUsesIDAT {
 		return fmt.Errorf("%w: IDAT is only valid for the first frame", ErrInvalidChunk)
 	}
-	if d.curDataKind == dataFDAT {
+	if d.buffers.curDataKind == dataFDAT {
 		return fmt.Errorf("%w: frame mixes IDAT and fdAT", ErrInvalidChunk)
 	}
-	if err := d.appendData(&d.frameData, &d.frameDataLen, data); err != nil {
+	if err := d.buffers.appendFrame(d.ihdr, data, d.limits.frameData); err != nil {
 		return err
 	}
-	d.curDataKind = dataIDAT
+	d.buffers.curDataKind = dataIDAT
 	d.seenIDAT = true
 	return nil
 }
@@ -412,55 +398,26 @@ func (d *decoder) parseFDAT(data []byte) error {
 	if d.ihdr.colorType == 3 && !d.seenPLTE {
 		return fmt.Errorf("%w: indexed image requires PLTE before fdAT", ErrInvalidChunk)
 	}
-	if d.curRawFrame == nil {
+	if d.buffers.curRawFrame == nil {
 		return fmt.Errorf("%w: fdAT outside a frame", ErrInvalidChunk)
 	}
 	if len(data) < 4 {
 		return fmt.Errorf("%w: fdAT length must be at least 4, got %d", ErrInvalidChunk, len(data))
 	}
-	if d.curDataKind == dataIDAT {
+	if d.buffers.curDataKind == dataIDAT {
 		return fmt.Errorf("%w: frame mixes IDAT and fdAT", ErrInvalidChunk)
 	}
-	if d.frameCount == 0 && d.frameUsesIDAT {
+	if d.frameCount == 0 && d.buffers.frameUsesIDAT {
 		return fmt.Errorf("%w: first frame must use IDAT", ErrInvalidChunk)
 	}
 	if err := d.expectSequence(binary.BigEndian.Uint32(data[0:4])); err != nil {
 		return err
 	}
-	if err := d.appendData(&d.frameData, &d.frameDataLen, data[4:]); err != nil {
+	if err := d.buffers.appendFrame(d.ihdr, data[4:], d.limits.frameData); err != nil {
 		return err
 	}
-	d.curDataKind = dataFDAT
+	d.buffers.curDataKind = dataFDAT
 	return nil
-}
-
-func (d *decoder) appendData(buffers *[][]byte, total *int, data []byte) error {
-	limit := d.frameDataLimit()
-	if limit == 0 || uint64(*total)+uint64(len(data)) > limit {
-		return fmt.Errorf("%w: frame data exceeds limit %d", ErrImageTooLarge, limit)
-	}
-	*buffers = append(*buffers, data)
-	*total += len(data)
-	return nil
-}
-
-func (d *decoder) frameDataLimit() uint64 {
-	width, height := d.ihdr.width, d.ihdr.height
-	if d.curRawFrame != nil {
-		width, height = d.curRawFrame.width, d.curRawFrame.height
-	}
-	stride := d.ihdr.stride(int(width))
-	if stride <= 0 {
-		return 0
-	}
-	raw := uint64(height) * (uint64(stride) + 1)
-	// Deflate can expand incompressible input slightly. Leave generous slack
-	// for zlib framing and pathological but valid streams.
-	limit := raw + raw/8 + (1 << 20)
-	if limit > d.limits.frameData {
-		limit = d.limits.frameData
-	}
-	return limit
 }
 
 func (d *decoder) expectSequence(seq uint32) error {
@@ -472,39 +429,38 @@ func (d *decoder) expectSequence(seq uint32) error {
 }
 
 func (d *decoder) commitDefaultImage() error {
-	if len(d.defaultData) == 0 {
+	if len(d.buffers.defaultData) == 0 {
 		return fmt.Errorf("%w: default image has no IDAT data", ErrInvalidChunk)
 	}
 	pixels := uint64(d.ihdr.width) * uint64(d.ihdr.height)
 	if d.totalPixels+pixels > d.limits.totalPixels {
 		return fmt.Errorf("%w: total decoded pixels exceed limit", ErrImageTooLarge)
 	}
-	img, err := d.decodeImageData(d.ihdr.width, d.ihdr.height, d.defaultData)
+	img, err := d.images.decode(d.ihdr, d.ihdr.width, d.ihdr.height, d.buffers.defaultData)
 	if err != nil {
 		return fmt.Errorf("apng: decode default image: %w", err)
 	}
 	d.apng.Background = img
 	d.totalPixels += pixels
-	d.defaultData = nil
-	d.defaultDataLen = 0
+	d.buffers.clearDefault()
 	return nil
 }
 
 func (d *decoder) commitCurrentFrame() error {
-	if d.curRawFrame == nil {
+	rf := d.buffers.curRawFrame
+	if rf == nil {
 		return nil
 	}
-	if len(d.frameData) == 0 {
+	if len(d.buffers.frameData) == 0 {
 		return fmt.Errorf("%w: frame has no image data", ErrInvalidChunk)
 	}
 	if d.frameCount >= d.numFrames {
 		return fmt.Errorf("%w: more fcTL chunks than acTL num_frames", ErrTooManyFrames)
 	}
-	img, err := d.decodeImageData(d.curRawFrame.width, d.curRawFrame.height, d.frameData)
+	img, err := d.images.decode(d.ihdr, rf.width, rf.height, d.buffers.frameData)
 	if err != nil {
 		return fmt.Errorf("apng: decode frame image: %w", err)
 	}
-	rf := d.curRawFrame
 	d.apng.Frames = append(d.apng.Frames, Frame{
 		Image:     img,
 		XOffset:   int(rf.xOffset),
@@ -516,10 +472,7 @@ func (d *decoder) commitCurrentFrame() error {
 	})
 	d.frameCount++
 	d.totalPixels += uint64(rf.width) * uint64(rf.height)
-	d.curRawFrame = nil
-	d.frameData = nil
-	d.frameDataLen = 0
-	d.curDataKind = dataNone
+	d.buffers.clearFrame()
 	return nil
 }
 
@@ -533,7 +486,7 @@ func (d *decoder) parseIEND(data []byte) error {
 	if err := d.commitCurrentFrame(); err != nil {
 		return err
 	}
-	if len(d.defaultData) > 0 {
+	if len(d.buffers.defaultData) > 0 {
 		if err := d.commitDefaultImage(); err != nil {
 			return err
 		}
