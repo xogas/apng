@@ -70,13 +70,13 @@ for i, img := range a.CompositeFrames() {
 
 - `Decode` returns 8-bit `*image.NRGBA`. PNG color types 0, 2, 3, 4, and 6 are supported, including their valid bit depths; 16-bit samples are downscaled to 8-bit.
 - `Encode` always writes RGBA8. It does not choose palette or grayscale output.
-- The encoder writes only the changed rectangle of each frame. As a result, `Frame.Image` after `Decode` is a minimal fragment, not necessarily the original frame image. Use `CompositeFrames` when you need a full canvas.
-- If `APNG.Width` or `APNG.Height` is zero, `Encode` computes the canvas size from the frame bounds and writes it back to the `APNG`.
+- The encoder writes only the changed rectangle of each frame. As a result, `Frame.Image` after `Decode` is a minimal `*image.NRGBA` fragment, not necessarily the original frame image. Use `CompositeFrames` when you need a full canvas.
+- If `APNG.Width` or `APNG.Height` is zero, `Encode` computes the canvas size from the frame bounds and the optional `Background`. `Encode` does not modify the `APNG`.
 - `DelayDen == 0` is treated as 100, as required by APNG.
-- Frames must have a non-nil `Image` and non-negative offsets. Frames that extend outside the canvas are not currently rejected.
-- `Background` is not recommended yet. When animation frames are present, the default-image path currently produces a chunk order that other APNG decoders may reject.
-- `DisposeOpBackground` can be wrong when a frame changes only part of its rectangle.
-- An `APNG` value is not safe for concurrent mutation. In particular, `Encode` writes computed `Width` and `Height` back to the value.
+- Frames must have a non-nil `Image`, non-negative offsets, and fit inside the canvas.
+- `Background` is written as the APNG default image and must match the canvas size. Animation frames then use `fdAT` chunks. Animation frames are composited from a transparent canvas; `Background` is only the fallback for non-APNG viewers.
+- `Decode` enforces limits on canvas size, frame size, frame count, palette size, and total decoded pixels. Inputs outside those limits return `ErrImageTooLarge` or `ErrTooManyFrames`.
+- An `APNG` value must not be mutated concurrently with `Encode` or `CompositeFrames`.
 
 ## License
 
