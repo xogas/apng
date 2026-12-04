@@ -27,6 +27,9 @@ func paethPredictor(a, b, c byte) byte {
 	return c
 }
 
+// filterRow writes one PNG-filtered row: dst[0] is the filter type and dst[1:]
+// is the encoded row. prev is the previous unfiltered row, or nil for the first
+// row. bpp is the filter distance in bytes.
 func filterRow(dst, src, prev []byte, filter uint8, bpp int) {
 	dst[0] = filter
 	if bpp < 1 {
@@ -172,6 +175,8 @@ func sumAbsDiff(b []byte) int {
 	return s
 }
 
+// chooseFilter applies all five PNG filters and returns the one with the
+// smallest sum of absolute signed bytes. scratch is caller-provided reuse.
 func chooseFilter(row, prev []byte, bpp int, scratch []byte) uint8 {
 	best := uint8(0)
 	bestSum := int(^uint(0) >> 1)
@@ -192,6 +197,7 @@ func chooseFilter(row, prev []byte, bpp int, scratch []byte) uint8 {
 	return best
 }
 
+// encodeFiltered returns height rows of (filter byte + filtered scanline).
 func encodeFiltered(pix []byte, height, stride, bpp int) []byte {
 	out := make([]byte, height*(stride+1))
 	scratch := make([]byte, stride+1)

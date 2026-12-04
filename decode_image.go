@@ -8,10 +8,15 @@ import (
 	"io"
 )
 
+// imageDecoder expands compressed chunk data into one NRGBA image and applies
+// per-image pixel limits.
 type imageDecoder struct {
 	limits decodeLimits
 }
 
+// decode concatenates the compressed buffers into one zlib stream, expands the
+// filtered scanlines, and converts them to canonical NRGBA. width and height
+// are the frame dimensions, which may be smaller than the canvas.
 func (id *imageDecoder) decode(ihdr *ihdrData, width, height uint32, buffers [][]byte) (*image.NRGBA, error) {
 	if ihdr == nil {
 		return nil, fmt.Errorf("%w: image data before IHDR", ErrInvalidChunk)
@@ -36,6 +41,7 @@ func (id *imageDecoder) decode(ihdr *ihdrData, width, height uint32, buffers [][
 		return nil, fmt.Errorf("%w: image too large", ErrImageTooLarge)
 	}
 
+	// IDAT and fdAT can split one zlib stream across chunks.
 	readers := make([]io.Reader, len(buffers))
 	for i, b := range buffers {
 		readers[i] = bytes.NewReader(b)
@@ -50,6 +56,8 @@ func (id *imageDecoder) decode(ihdr *ihdrData, width, height uint32, buffers [][
 	if _, err := io.ReadFull(zr, filtered); err != nil {
 		return nil, fmt.Errorf("zlib read: %w", err)
 	}
+	// Drain a bounded amount so trailing decompressed data is rejected without
+	// letting a crafted stream force unbounded work.
 	const maxDrain = 1 << 20
 	if _, err := io.CopyN(io.Discard, zr, maxDrain); err != nil && err != io.EOF {
 		return nil, fmt.Errorf("zlib drain: %w", err)

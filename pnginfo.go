@@ -2,6 +2,8 @@ package apng
 
 import "image/color"
 
+// ihdrData is the PNG image description needed to decode scanlines. palette
+// and tRNS fields are populated before the first IDAT or fdAT payload.
 type ihdrData struct {
 	width, height       uint32
 	bitDepth, colorType uint8
@@ -28,6 +30,7 @@ func (ih *ihdrData) bytesPerPixel() int {
 	}
 }
 
+// stride returns the number of packed bytes per row before PNG filtering.
 func (ih *ihdrData) stride(width int) int {
 	switch ih.colorType {
 	case 0:

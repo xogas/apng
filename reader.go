@@ -9,6 +9,9 @@ import (
 	"io"
 )
 
+// decoder retains chunk-order state and buffers compressed image data.
+// Chunk handlers validate structure and buffer bytes; image decoding is
+// deferred until a frame ends or IEND is reached.
 type decoder struct {
 	r    io.Reader
 	ihdr *ihdrData
@@ -46,6 +49,8 @@ func newDecoder(r io.Reader, opts DecodeOptions) (*decoder, error) {
 	}, nil
 }
 
+// decode dispatches chunks until IEND. Unknown ancillary chunks are ignored;
+// unknown critical chunks are rejected.
 func (d *decoder) decode() (*APNG, error) {
 	first := true
 	for {
@@ -131,6 +136,7 @@ func (d *decoder) parseIHDR(data []byte) error {
 	if width == 0 || height == 0 {
 		return fmt.Errorf("%w: zero image dimensions", ErrInvalidChunk)
 	}
+	// Public canvas dimensions are int and must fit on 32-bit platforms too.
 	if uint64(width) > uint64(maxInt) || uint64(height) > uint64(maxInt) {
 		return fmt.Errorf("%w: image is %dx%d", ErrImageTooLarge, width, height)
 	}
@@ -167,6 +173,7 @@ func validBitDepth(colorType, bitDepth uint8) bool {
 	}
 }
 
+// parsePLTE stores palette entries as opaque NRGBA; tRNS adjusts alpha later.
 func (d *decoder) parsePLTE(data []byte) error {
 	if !d.seenIHDR {
 		return fmt.Errorf("%w: PLTE before IHDR", ErrInvalidChunk)
@@ -205,6 +212,8 @@ func (d *decoder) parsePLTE(data []byte) error {
 	return nil
 }
 
+// parseTRNS normalizes grayscale and RGB tRNS samples to 16 bits so color
+// conversion compares against a single sample domain.
 func (d *decoder) parseTRNS(data []byte) error {
 	if !d.seenIHDR {
 		return fmt.Errorf("%w: tRNS before IHDR", ErrInvalidChunk)
@@ -279,6 +288,8 @@ func (d *decoder) parseACTL(data []byte) error {
 	if uint64(numFrames) > d.limits.frames {
 		return fmt.Errorf("%w: %d frames", ErrTooManyFrames, numFrames)
 	}
+	// acTL is untrusted; cap the initial allocation and keep checking frames as
+	// they arrive.
 	capHint := frameCapHint
 	if numFrames < frameCapHint {
 		capHint = int(numFrames)
@@ -294,6 +305,8 @@ func (d *decoder) parseACTL(data []byte) error {
 	return nil
 }
 
+// parseFCTL commits the previous frame, handles a preceding default image, and
+// starts buffering the new frame.
 func (d *decoder) parseFCTL(data []byte) error {
 	if !d.seenACTL {
 		return fmt.Errorf("%w: fcTL before acTL", ErrInvalidChunk)
@@ -370,6 +383,8 @@ func (d *decoder) parseIDAT(data []byte) error {
 	}
 
 	if d.buffers.curRawFrame == nil {
+		// IDAT before the first fcTL is the default image. Once animation frames
+		// exist, another IDAT would be out of order.
 		if d.apng != nil && d.frameCount > 0 {
 			return fmt.Errorf("%w: IDAT after animation frames", ErrInvalidChunk)
 		}
@@ -380,6 +395,7 @@ func (d *decoder) parseIDAT(data []byte) error {
 		return nil
 	}
 
+	// The first animation frame may use IDAT only when no default image exists.
 	if d.frameCount != 0 || !d.buffers.frameUsesIDAT {
 		return fmt.Errorf("%w: IDAT is only valid for the first frame", ErrInvalidChunk)
 	}
@@ -394,6 +410,7 @@ func (d *decoder) parseIDAT(data []byte) error {
 	return nil
 }
 
+// parseFDAT strips the sequence prefix before buffering the compressed payload.
 func (d *decoder) parseFDAT(data []byte) error {
 	if !d.seenACTL {
 		return fmt.Errorf("%w: fdAT before acTL", ErrInvalidChunk)
@@ -423,6 +440,8 @@ func (d *decoder) parseFDAT(data []byte) error {
 	return nil
 }
 
+// expectSequence enforces the shared sequence counter for fcTL and fdAT chunks.
+// IDAT chunks have no sequence number.
 func (d *decoder) expectSequence(seq uint32) error {
 	if seq != d.nextSeq {
 		return fmt.Errorf("%w: sequence number %d, want %d", ErrInvalidChunk, seq, d.nextSeq)

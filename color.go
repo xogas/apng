@@ -7,6 +7,9 @@ import (
 	"image/color"
 )
 
+// nrgbaFromRawPixels converts unfiltered PNG pixel bytes to canonical NRGBA.
+// Packed low-bit-depth rows are expanded, 16-bit samples are downscaled to
+// 8-bit, and tRNS entries become transparent pixels.
 func nrgbaFromRawPixels(pix []byte, width, height int, ihdr *ihdrData) (*image.NRGBA, error) {
 	switch ihdr.colorType {
 	case 0:
@@ -263,7 +266,8 @@ func nrgbaFromRGBA16(pix []byte, width, height int) *image.NRGBA {
 func nrgbaFromGrayBits(pix []byte, width, height, depth, rowStride int, hasTRNS bool, trnsGray uint16) *image.NRGBA {
 	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
 	mask := byte(1<<depth - 1)
-	trns := byte(trnsGray >> 8) // normalized by parseTRNS
+	// parseTRNS normalizes the tRNS sample to the 16-bit domain.
+	trns := byte(trnsGray >> 8)
 	for y := range height {
 		di := dst.PixOffset(0, y)
 		bitOff := y * rowStride * 8

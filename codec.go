@@ -6,7 +6,8 @@ import "io"
 //
 // Decoded frame images and the optional Background are *image.NRGBA.
 //
-// Returns ErrInvalidSignature, ErrNotAPNG, or a wrapped ErrCRCMismatch on failure.
+// Invalid input returns one of the package's Err... sentinels, possibly
+// wrapped.
 func Decode(r io.Reader) (*APNG, error) {
 	return DecodeWithOptions(r, DecodeOptions{})
 }
@@ -27,7 +28,9 @@ func DecodeWithOptions(r io.Reader, opts DecodeOptions) (*APNG, error) {
 //
 // All frames must have a non-nil Image. Canvas dimensions are computed when
 // Width or Height is zero. The optional Background is written as the default
-// image and must match the canvas size. Encode does not modify apng.
+// image and must match the canvas size. Encode validates and compresses the
+// whole frame list before writing, so a validation error leaves w untouched.
+// Encode does not modify apng.
 func Encode(apng *APNG, w io.Writer) error {
 	e, err := newEncoder(apng)
 	if err != nil {

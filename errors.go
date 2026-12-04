@@ -2,6 +2,7 @@ package apng
 
 import "errors"
 
+// Decode errors. ErrImageTooLarge is also returned by Encode.
 var (
 	ErrInvalidSignature = errors.New("apng: invalid PNG signature")
 	ErrNotAPNG          = errors.New("apng: not an APNG file")
@@ -12,6 +13,7 @@ var (
 	ErrTooManyFrames    = errors.New("apng: too many frames")
 )
 
+// Encode errors.
 var (
 	ErrNoFrames           = errors.New("apng: no frames to encode")
 	ErrNilAPNG            = errors.New("apng: nil APNG")

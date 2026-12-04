@@ -7,11 +7,9 @@ import (
 
 // APNG represents an animated PNG image.
 //
-// Encode: if Width or Height is zero, the encoder computes the canvas size
-// from the union of all frame bounds and the optional default image. The
-// APNG value is not modified.
-//
-// Decode: Width and Height are populated from the IHDR chunk.
+// Width and Height are the canvas size. Encode computes a missing dimension
+// from frame bounds and Background and never modifies the value. Decode fills
+// them from the IHDR chunk.
 type APNG struct {
 	Width, Height int
 	Frames        []Frame
@@ -20,7 +18,9 @@ type APNG struct {
 }
 
 // CompositeFrames returns the fully composited canvas for each display frame.
-// The returned images are independent copies.
+// The returned images are independent copies. Animation starts from a
+// transparent canvas; Background is a default-image fallback for non-APNG
+// viewers and is not composited into these frames.
 func (a *APNG) CompositeFrames() []*image.NRGBA {
 	canvasW, canvasH := a.Width, a.Height
 	if canvasW == 0 || canvasH == 0 {
@@ -47,9 +47,9 @@ func (a *APNG) CompositeFrames() []*image.NRGBA {
 	return result
 }
 
-// Frame represents one animation frame. Image stores the raw pixel fragment ---
-// the encoder composites, diffs, and crops it automatically. On Decode, Image
-// is an *image.NRGBA holding the fragment written by the encoder.
+// Frame represents one animation frame. Image is a pixel fragment placed at
+// (XOffset, YOffset); Encode composites, diffs, and crops it. After Decode,
+// Image is an *image.NRGBA fragment.
 type Frame struct {
 	Image    image.Image
 	XOffset  int
@@ -61,6 +61,7 @@ type Frame struct {
 	BlendOp   BlendOp
 }
 
+// DisposeOp controls how a frame's region is treated before the next frame.
 type DisposeOp uint8
 
 const (
@@ -69,6 +70,7 @@ const (
 	DisposeOpPrevious                    // restore to pre-render state
 )
 
+// BlendOp controls how a frame's pixels are combined with the canvas.
 type BlendOp uint8
 
 const (

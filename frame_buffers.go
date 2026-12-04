@@ -10,8 +10,9 @@ const (
 	dataFDAT
 )
 
-// frameBuffers tracks the compressed data chunks for the default image and the
-// frame currently being assembled.
+// frameBuffers tracks the compressed chunk slices for the default image and the
+// frame currently being assembled. The slices reference input buffers and are
+// not copied.
 type frameBuffers struct {
 	defaultData    [][]byte
 	defaultDataLen int
@@ -23,6 +24,8 @@ type frameBuffers struct {
 	curDataKind   dataKind
 }
 
+// beginFrame starts a new fcTL. frameUsesIDAT is true only for the first frame
+// when no default image preceded it.
 func (b *frameBuffers) beginFrame(rf *rawFrame, firstFrame, seenIDAT bool) {
 	b.curRawFrame = rf
 	b.frameUsesIDAT = firstFrame && !seenIDAT
@@ -61,6 +64,9 @@ func (b *frameBuffers) append(buffers *[][]byte, total *int, ihdr *ihdrData, dat
 	return nil
 }
 
+// dataLimit bounds compressed data for the active image. Deflate can expand
+// incompressible input slightly, so allow modest slack before applying the
+// configured hard cap.
 func (b *frameBuffers) dataLimit(ihdr *ihdrData, maxData uint64) uint64 {
 	width, height := ihdr.width, ihdr.height
 	if b.curRawFrame != nil {
@@ -71,8 +77,6 @@ func (b *frameBuffers) dataLimit(ihdr *ihdrData, maxData uint64) uint64 {
 		return 0
 	}
 	raw := uint64(height) * (uint64(stride) + 1)
-	// Deflate can expand incompressible input slightly. Leave generous slack
-	// for zlib framing and pathological but valid streams.
 	limit := raw + raw/8 + (1 << 20)
 	if limit > maxData {
 		limit = maxData

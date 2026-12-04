@@ -12,7 +12,8 @@ type DecodeOptions struct {
 	// MaxFrameData is the maximum compressed image data size for the default
 	// image or one frame.
 	MaxFrameData uint64
-	// MaxChunkData is the maximum data size for a single PNG chunk.
+	// MaxChunkData is the maximum data size for a single PNG chunk. Zero uses
+	// the default, which is capped by MaxFrameData when that is lower.
 	MaxChunkData uint64
 	// MaxTotalPixels is the maximum number of decoded pixels across the default
 	// image and all frames.
@@ -52,8 +53,8 @@ func (o DecodeOptions) limits() decodeLimits {
 	if o.MaxChunkData != 0 {
 		l.chunkData = o.MaxChunkData
 	} else if l.chunkData > l.frameData {
-		// Avoid allocating a chunk larger than the configured image data
-		// limit when MaxFrameData is lowered.
+		// Lowering MaxFrameData should also lower the largest allocation made
+		// before the chunk data can be checked.
 		l.chunkData = l.frameData
 	}
 	if o.MaxTotalPixels != 0 {

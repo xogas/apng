@@ -11,6 +11,9 @@ import (
 	"io"
 )
 
+// encoder holds the validated output plan. All frame payloads are compressed
+// before write is called, so a validation or compression failure produces no
+// partial output.
 type encoder struct {
 	apng              *APNG
 	canvasW, canvasH  int
@@ -19,6 +22,8 @@ type encoder struct {
 	plans             []framePlan
 }
 
+// framePlan is one fcTL and its compressed image payload. blendRect is the
+// cropped destination rectangle, not the source image bounds.
 type framePlan struct {
 	frame       Frame
 	zlibPayload []byte
@@ -148,9 +153,9 @@ func resolveCanvas(apng *APNG, background *image.NRGBA) (int, int, error) {
 	return canvasW, canvasH, nil
 }
 
+// newZlibWriter returns one compressor reused for the background and every
+// frame, avoiding a large deflate state allocation per image.
 func newZlibWriter() (*zlib.Writer, error) {
-	// One deflate writer is reused by the background and every frame;
-	// encodeImageToZlib resets it to write each payload.
 	zw, err := zlib.NewWriterLevel(io.Discard, flate.BestSpeed)
 	if err != nil {
 		return nil, fmt.Errorf("apng: initialize zlib writer: %w", err)
@@ -158,6 +163,8 @@ func newZlibWriter() (*zlib.Writer, error) {
 	return zw, nil
 }
 
+// planFrames simulates decoding order on a persistent canvas so each frame's
+// diff is based on the canvas the decoder will see.
 func planFrames(zw *zlib.Writer, frames []Frame, canvasW, canvasH int) ([]framePlan, error) {
 	plans := make([]framePlan, 0, len(frames))
 	canvas := image.NewNRGBA(image.Rect(0, 0, canvasW, canvasH))
@@ -172,6 +179,8 @@ func planFrames(zw *zlib.Writer, frames []Frame, canvasW, canvasH int) ([]frameP
 	return plans, nil
 }
 
+// write emits the pre-planned PNG. Input errors have already been ruled out;
+// only writer errors can occur here.
 func (e *encoder) write(w io.Writer) error {
 	if err := writePNGSignature(w); err != nil {
 		return err
@@ -242,11 +251,13 @@ func makeIHDR(width, height int) []byte {
 	ihdr := make([]byte, 13)
 	binary.BigEndian.PutUint32(ihdr[0:4], uint32(width))
 	binary.BigEndian.PutUint32(ihdr[4:8], uint32(height))
-	ihdr[8] = 8 // RGBA8
-	ihdr[9] = 6
+	ihdr[8] = 8 // bit depth
+	ihdr[9] = 6 // RGBA color type
 	return ihdr
 }
 
+// planFrame computes the payload rectangle needed to update the canvas, then
+// returns the source image for advancing the simulated canvas.
 func planFrame(zw *zlib.Writer, frame Frame, canvas *image.NRGBA) (*framePlan, *image.NRGBA, error) {
 	src := toNRGBA(frame.Image)
 	bounds := frame.Bounds()
@@ -295,6 +306,9 @@ func planFrame(zw *zlib.Writer, frame Frame, canvas *image.NRGBA) (*framePlan, *
 	return plan, src, nil
 }
 
+// updateCanvas advances the encoder's simulation after a frame. For
+// DisposeOpPrevious the canvas already holds the pre-frame state, so it is
+// intentionally left unchanged.
 func updateCanvas(canvas *image.NRGBA, frame Frame, src *image.NRGBA) {
 	switch frame.DisposeOp {
 	case DisposeOpNone:
@@ -334,6 +348,8 @@ func writeIDAT(w io.Writer, payload []byte) error {
 	return nil
 }
 
+// writeFDAT splits one zlib stream across fdAT chunks. Every chunk repeats the
+// sequence prefix, so the sequence advances once per chunk.
 func writeFDAT(w io.Writer, payload []byte, seq uint32) (uint32, error) {
 	if len(payload) == 0 {
 		buf := make([]byte, 4)

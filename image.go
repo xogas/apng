@@ -21,6 +21,8 @@ func compositeOnto(prev *image.NRGBA, canvasW, canvasH int, frame Frame) *image.
 	return dst
 }
 
+// drawFrame applies the frame blend operation to the destination rectangle.
+// src may have a non-zero Bounds().Min; image/draw maps it into dst.
 func drawFrame(dst *image.NRGBA, frame Frame, src image.Image) {
 	op := draw.Src
 	switch frame.BlendOp {
@@ -30,12 +32,17 @@ func drawFrame(dst *image.NRGBA, frame Frame, src image.Image) {
 	draw.Draw(dst, frame.Bounds(), src, src.Bounds().Min, op)
 }
 
+// applyDispose implements DisposeOpBackground. Other dispose operations are
+// handled by the caller deciding which canvas to keep.
 func applyDispose(dst *image.NRGBA, frame Frame) {
 	if frame.DisposeOp == DisposeOpBackground {
 		clearRegionNRGBA(dst, frame.Bounds())
 	}
 }
 
+// diffRegion returns the smallest rectangle containing differing pixels.
+// Equal rows are skipped before scanning their pixels. If nothing differs, it
+// returns a 1x1 rectangle because APNG frames cannot be empty.
 func diffRegion(prev, curr *image.NRGBA) image.Rectangle {
 	bounds := curr.Bounds()
 	if prev == nil {
@@ -86,6 +93,8 @@ func diffRegion(prev, curr *image.NRGBA) image.Rectangle {
 	return image.Rect(minX, minY, maxX, maxY)
 }
 
+// deriveNextPrevCanvas selects the canvas the next frame starts from.
+// DisposeOpPrevious returns the pre-frame canvas.
 func deriveNextPrevCanvas(frame Frame, prevCanvas, currCanvas *image.NRGBA) *image.NRGBA {
 	switch frame.DisposeOp {
 	case DisposeOpBackground:
@@ -105,6 +114,8 @@ func cropNRGBA(src *image.NRGBA, r image.Rectangle) *image.NRGBA {
 	return dst
 }
 
+// toNRGBA returns src as a zero-origin, tight-stride NRGBA. Canonical NRGBA
+// values are returned unchanged to avoid a copy.
 func toNRGBA(src image.Image) *image.NRGBA {
 	if nrgba, ok := src.(*image.NRGBA); ok &&
 		nrgba.Bounds().Min == (image.Point{}) &&
