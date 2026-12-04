@@ -308,13 +308,9 @@ func planFrame(zw *zlib.Writer, frame Frame, canvas *image.NRGBA) (*framePlan, *
 func updateCanvas(canvas *image.NRGBA, frame Frame, src *image.NRGBA) {
 	switch frame.DisposeOp {
 	case DisposeOpNone:
-		op := draw.Src
-		if frame.BlendOp == BlendOpOver {
-			op = draw.Over
-		}
-		draw.Draw(canvas, frame.Bounds(), src, image.Point{}, op)
+		drawFrame(canvas, frame, src)
 	case DisposeOpBackground:
-		clearRegionNRGBA(canvas, frame.Bounds())
+		applyDispose(canvas, frame)
 	}
 }
 

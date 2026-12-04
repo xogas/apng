@@ -17,14 +17,23 @@ func compositeOnto(prev *image.NRGBA, canvasW, canvasH int, frame Frame) *image.
 		return dst
 	}
 
-	region := frame.Bounds()
+	drawFrame(dst, frame, frame.Image)
+	return dst
+}
+
+func drawFrame(dst *image.NRGBA, frame Frame, src image.Image) {
+	op := draw.Src
 	switch frame.BlendOp {
 	case BlendOpOver:
-		draw.Draw(dst, region, frame.Image, frame.Image.Bounds().Min, draw.Over)
-	default: // BlendOpSource
-		draw.Draw(dst, region, frame.Image, frame.Image.Bounds().Min, draw.Src)
+		op = draw.Over
 	}
-	return dst
+	draw.Draw(dst, frame.Bounds(), src, src.Bounds().Min, op)
+}
+
+func applyDispose(dst *image.NRGBA, frame Frame) {
+	if frame.DisposeOp == DisposeOpBackground {
+		clearRegionNRGBA(dst, frame.Bounds())
+	}
 }
 
 func diffRegion(prev, curr *image.NRGBA) image.Rectangle {
@@ -81,7 +90,7 @@ func deriveNextPrevCanvas(frame Frame, prevCanvas, currCanvas *image.NRGBA) *ima
 	switch frame.DisposeOp {
 	case DisposeOpBackground:
 		cloned := cloneNRGBA(currCanvas)
-		clearRegionNRGBA(cloned, frame.Bounds())
+		applyDispose(cloned, frame)
 		return cloned
 	case DisposeOpPrevious:
 		return prevCanvas
