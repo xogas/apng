@@ -26,97 +26,23 @@ type framePlan struct {
 }
 
 func newEncoder(apng *APNG) (*encoder, error) {
-	if apng == nil {
-		return nil, ErrNilAPNG
+	if err := validateAPNG(apng); err != nil {
+		return nil, err
 	}
-	if apng.Width > maxDimension || apng.Height > maxDimension {
-		return nil, fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, apng.Width, apng.Height)
-	}
-	if len(apng.Frames) == 0 {
-		return nil, ErrNoFrames
-	}
-	for i, f := range apng.Frames {
-		if f.Image == nil {
-			return nil, fmt.Errorf("apng: frame %d: %w", i, ErrNilImage)
-		}
-		if f.XOffset < 0 || f.YOffset < 0 {
-			return nil, fmt.Errorf("apng: frame %d: %w (%d, %d)", i, ErrNegativeOffset, f.XOffset, f.YOffset)
-		}
-		if f.DisposeOp > DisposeOpPrevious {
-			return nil, fmt.Errorf("apng: frame %d: %w (%d)", i, ErrInvalidDisposeOp, f.DisposeOp)
-		}
-		if f.BlendOp > BlendOpOver {
-			return nil, fmt.Errorf("apng: frame %d: %w (%d)", i, ErrInvalidBlendOp, f.BlendOp)
-		}
-		b := f.Bounds()
-		if b.Dx() == 0 || b.Dy() == 0 {
-			return nil, fmt.Errorf("apng: frame %d: %w", i, ErrZeroImage)
-		}
-	}
-
 	e := &encoder{apng: apng}
 	if apng.Background != nil {
 		e.background = toNRGBA(apng.Background)
 	}
 
-	canvasW, canvasH := int(apng.Width), int(apng.Height)
-	if apng.Width == 0 {
-		canvasW = 0
-		for _, f := range apng.Frames {
-			if r := f.XOffset + f.Image.Bounds().Dx(); r > canvasW {
-				canvasW = r
-			}
-		}
-		if e.background != nil {
-			if w := e.background.Bounds().Dx(); w > canvasW {
-				canvasW = w
-			}
-		}
-	}
-	if apng.Height == 0 {
-		canvasH = 0
-		for _, f := range apng.Frames {
-			if b := f.YOffset + f.Image.Bounds().Dy(); b > canvasH {
-				canvasH = b
-			}
-		}
-		if e.background != nil {
-			if h := e.background.Bounds().Dy(); h > canvasH {
-				canvasH = h
-			}
-		}
-	}
-	if canvasW <= 0 || canvasH <= 0 {
-		return nil, ErrZeroCanvas
-	}
-	if canvasW > maxDimension || canvasH > maxDimension {
-		return nil, fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, canvasW, canvasH)
-	}
-	if uint64(canvasW)*uint64(canvasH) > maxPixels {
-		return nil, fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, canvasW, canvasH)
-	}
-	if e.background != nil {
-		b := e.background.Bounds()
-		if b.Dx() != canvasW || b.Dy() != canvasH {
-			return nil, fmt.Errorf("%w: background is %dx%d, canvas is %dx%d",
-				ErrBackgroundSize, b.Dx(), b.Dy(), canvasW, canvasH)
-		}
-	}
-
-	for i, f := range apng.Frames {
-		b := f.Bounds()
-		if b.Max.X > canvasW || b.Max.Y > canvasH {
-			return nil, fmt.Errorf("apng: frame %d: %w: frame %v exceeds canvas %dx%d",
-				i, ErrFrameOutsideCanvas, b, canvasW, canvasH)
-		}
+	canvasW, canvasH, err := resolveCanvas(apng, e.background)
+	if err != nil {
+		return nil, err
 	}
 	e.canvasW, e.canvasH = canvasW, canvasH
 
-	// One deflate writer is reused by the background and every frame;
-	// encodeImageToZlib resets it to write each payload.
-	zw, err := zlib.NewWriterLevel(io.Discard, flate.BestSpeed)
+	zw, err := newZlibWriter()
 	if err != nil {
-		return nil, fmt.Errorf("apng: initialize zlib writer: %w", err)
+		return nil, err
 	}
 	if e.background != nil {
 		payload, err := encodeImageToZlib(zw, e.background)
@@ -126,16 +52,121 @@ func newEncoder(apng *APNG) (*encoder, error) {
 		e.backgroundPayload = payload
 	}
 
+	e.plans, err = planFrames(zw, apng.Frames, canvasW, canvasH)
+	if err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+func validateAPNG(apng *APNG) error {
+	if apng == nil {
+		return ErrNilAPNG
+	}
+	if apng.Width > maxDimension || apng.Height > maxDimension {
+		return fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, apng.Width, apng.Height)
+	}
+	if len(apng.Frames) == 0 {
+		return ErrNoFrames
+	}
+	for i, f := range apng.Frames {
+		if f.Image == nil {
+			return fmt.Errorf("apng: frame %d: %w", i, ErrNilImage)
+		}
+		if f.XOffset < 0 || f.YOffset < 0 {
+			return fmt.Errorf("apng: frame %d: %w (%d, %d)", i, ErrNegativeOffset, f.XOffset, f.YOffset)
+		}
+		if f.DisposeOp > DisposeOpPrevious {
+			return fmt.Errorf("apng: frame %d: %w (%d)", i, ErrInvalidDisposeOp, f.DisposeOp)
+		}
+		if f.BlendOp > BlendOpOver {
+			return fmt.Errorf("apng: frame %d: %w (%d)", i, ErrInvalidBlendOp, f.BlendOp)
+		}
+		b := f.Bounds()
+		if b.Dx() == 0 || b.Dy() == 0 {
+			return fmt.Errorf("apng: frame %d: %w", i, ErrZeroImage)
+		}
+	}
+	return nil
+}
+
+func resolveCanvas(apng *APNG, background *image.NRGBA) (int, int, error) {
+	canvasW, canvasH := int(apng.Width), int(apng.Height)
+	if apng.Width == 0 {
+		canvasW = 0
+		for _, f := range apng.Frames {
+			if b := f.Bounds(); b.Max.X > canvasW {
+				canvasW = b.Max.X
+			}
+		}
+		if background != nil {
+			if w := background.Bounds().Dx(); w > canvasW {
+				canvasW = w
+			}
+		}
+	}
+	if apng.Height == 0 {
+		canvasH = 0
+		for _, f := range apng.Frames {
+			if b := f.Bounds(); b.Max.Y > canvasH {
+				canvasH = b.Max.Y
+			}
+		}
+		if background != nil {
+			if h := background.Bounds().Dy(); h > canvasH {
+				canvasH = h
+			}
+		}
+	}
+	if canvasW <= 0 || canvasH <= 0 {
+		return 0, 0, ErrZeroCanvas
+	}
+	if canvasW > maxDimension || canvasH > maxDimension {
+		return 0, 0, fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, canvasW, canvasH)
+	}
+	if uint64(canvasW)*uint64(canvasH) > maxPixels {
+		return 0, 0, fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, canvasW, canvasH)
+	}
+	if background != nil {
+		b := background.Bounds()
+		if b.Dx() != canvasW || b.Dy() != canvasH {
+			return 0, 0, fmt.Errorf("%w: background is %dx%d, canvas is %dx%d",
+				ErrBackgroundSize, b.Dx(), b.Dy(), canvasW, canvasH)
+		}
+	}
+
+	for i, f := range apng.Frames {
+		b := f.Bounds()
+		if b.Max.X > canvasW || b.Max.Y > canvasH {
+			return 0, 0, fmt.Errorf("apng: frame %d: %w: frame %v exceeds canvas %dx%d",
+				i, ErrFrameOutsideCanvas, b, canvasW, canvasH)
+		}
+	}
+	return canvasW, canvasH, nil
+}
+
+func newZlibWriter() (*zlib.Writer, error) {
+	// One deflate writer is reused by the background and every frame;
+	// encodeImageToZlib resets it to write each payload.
+	zw, err := zlib.NewWriterLevel(io.Discard, flate.BestSpeed)
+	if err != nil {
+		return nil, fmt.Errorf("apng: initialize zlib writer: %w", err)
+	}
+	return zw, nil
+}
+
+func planFrames(zw *zlib.Writer, frames []Frame, canvasW, canvasH int) ([]framePlan, error) {
+	plans := make([]framePlan, 0, len(frames))
 	canvas := image.NewNRGBA(image.Rect(0, 0, canvasW, canvasH))
-	for i, frame := range apng.Frames {
-		plan, src, err := e.planFrame(zw, frame, canvas)
+	for i, frame := range frames {
+		plan, src, err := planFrame(zw, frame, canvas)
 		if err != nil {
 			return nil, fmt.Errorf("apng: plan frame %d: %w", i, err)
 		}
-		e.plans = append(e.plans, *plan)
+		plans = append(plans, *plan)
 		updateCanvas(canvas, frame, src)
 	}
-	return e, nil
+	return plans, nil
 }
 
 // Encode writes apng to w in APNG format.
@@ -226,7 +257,7 @@ func makeIHDR(width, height int) []byte {
 	return ihdr
 }
 
-func (e *encoder) planFrame(zw *zlib.Writer, frame Frame, canvas *image.NRGBA) (*framePlan, *image.NRGBA, error) {
+func planFrame(zw *zlib.Writer, frame Frame, canvas *image.NRGBA) (*framePlan, *image.NRGBA, error) {
 	src := toNRGBA(frame.Image)
 	bounds := frame.Bounds()
 
