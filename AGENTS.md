@@ -2,7 +2,7 @@
 
 ## Hard constraints (violation = revert)
 
-- Go 1.26, per the `go` directive in `go.mod`; standard library only; no CGO.
+- Go 1.27.4, per the `go` directive in `go.mod`; standard library only; no CGO.
 
 ## Commits
 
