@@ -273,8 +273,8 @@ func TestEncode_BackgroundChunkOrder(t *testing.T) {
 func TestEncode_BackgroundSizeMismatch(t *testing.T) {
 	tests := []struct {
 		name     string
-		canvasW  uint32
-		canvasH  uint32
+		canvasW  int
+		canvasH  int
 		bgW, bgH int
 	}{
 		{"smaller background", 8, 8, 4, 4},

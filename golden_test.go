@@ -160,10 +160,10 @@ func TestDecode_Golden(t *testing.T) {
 			if len(a.Frames) != gc.wantFrames {
 				t.Errorf("frames: got %d, want %d", len(a.Frames), gc.wantFrames)
 			}
-			if a.Width != uint32(gc.wantW) {
+			if a.Width != gc.wantW {
 				t.Errorf("Width: got %d, want %d", a.Width, gc.wantW)
 			}
-			if a.Height != uint32(gc.wantH) {
+			if a.Height != gc.wantH {
 				t.Errorf("Height: got %d, want %d", a.Height, gc.wantH)
 			}
 			if a.LoopCount != gc.wantLoop {

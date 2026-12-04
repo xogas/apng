@@ -4,11 +4,11 @@ package apng
 // A zero field keeps the corresponding default limit.
 type DecodeOptions struct {
 	// MaxDimension is the maximum canvas width or height in pixels.
-	MaxDimension uint32
+	MaxDimension uint64
 	// MaxPixels is the maximum pixel count of the canvas or of one frame.
 	MaxPixels uint64
 	// MaxFrames is the maximum number of frames advertised by acTL.
-	MaxFrames uint32
+	MaxFrames uint64
 	// MaxFrameData is the maximum compressed image data size for the default
 	// image or one frame.
 	MaxFrameData uint64
@@ -18,9 +18,9 @@ type DecodeOptions struct {
 }
 
 type decodeLimits struct {
-	dimension   uint32
+	dimension   uint64
 	pixels      uint64
-	frames      uint32
+	frames      uint64
 	frameData   uint64
 	totalPixels uint64
 }

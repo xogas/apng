@@ -38,7 +38,7 @@ func benchImage(w, h int, kind string) *image.NRGBA {
 }
 
 func benchAPNG(w, h int, kind string) *APNG {
-	return &APNG{Width: uint32(w), Height: uint32(h), Frames: []Frame{{Image: benchImage(w, h, kind)}}}
+	return &APNG{Width: w, Height: h, Frames: []Frame{{Image: benchImage(w, h, kind)}}}
 }
 
 func BenchmarkEncode(b *testing.B) {
@@ -91,7 +91,7 @@ func BenchmarkEncodeMultiFrame(b *testing.B) {
 				BlendOp: BlendOpSource,
 			}
 		}
-		a := &APNG{Width: uint32(size), Height: uint32(size), Frames: frames}
+		a := &APNG{Width: size, Height: size, Frames: frames}
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {

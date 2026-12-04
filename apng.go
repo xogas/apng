@@ -13,7 +13,7 @@ import (
 //
 // Decode: Width and Height are populated from the IHDR chunk.
 type APNG struct {
-	Width, Height uint32
+	Width, Height int
 	Frames        []Frame
 	LoopCount     uint32      // 0 = loop forever
 	Background    image.Image // optional default image for non-APNG viewers
@@ -22,7 +22,7 @@ type APNG struct {
 // CompositeFrames returns the fully composited canvas for each display frame.
 // The returned images are independent copies.
 func (a *APNG) CompositeFrames() []*image.NRGBA {
-	canvasW, canvasH := int(a.Width), int(a.Height)
+	canvasW, canvasH := a.Width, a.Height
 	if canvasW == 0 || canvasH == 0 {
 		for _, f := range a.Frames {
 			if f.Image == nil {

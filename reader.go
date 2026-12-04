@@ -131,7 +131,10 @@ func (d *decoder) parseIHDR(data []byte) error {
 	if width == 0 || height == 0 {
 		return fmt.Errorf("%w: zero image dimensions", ErrInvalidChunk)
 	}
-	if width > d.limits.dimension || height > d.limits.dimension {
+	if uint64(width) > uint64(maxInt) || uint64(height) > uint64(maxInt) {
+		return fmt.Errorf("%w: image is %dx%d", ErrImageTooLarge, width, height)
+	}
+	if uint64(width) > d.limits.dimension || uint64(height) > d.limits.dimension {
 		return fmt.Errorf("%w: image is %dx%d", ErrImageTooLarge, width, height)
 	}
 	if uint64(width)*uint64(height) > d.limits.pixels {
@@ -273,7 +276,7 @@ func (d *decoder) parseACTL(data []byte) error {
 	if numFrames == 0 {
 		return fmt.Errorf("%w: acTL num_frames is zero", ErrInvalidChunk)
 	}
-	if numFrames > d.limits.frames {
+	if uint64(numFrames) > d.limits.frames {
 		return fmt.Errorf("%w: %d frames", ErrTooManyFrames, numFrames)
 	}
 	capHint := frameCapHint
@@ -281,8 +284,8 @@ func (d *decoder) parseACTL(data []byte) error {
 		capHint = int(numFrames)
 	}
 	d.apng = &APNG{
-		Width:     d.ihdr.width,
-		Height:    d.ihdr.height,
+		Width:     int(d.ihdr.width),
+		Height:    int(d.ihdr.height),
 		LoopCount: binary.BigEndian.Uint32(data[4:8]),
 		Frames:    make([]Frame, 0, capHint),
 	}

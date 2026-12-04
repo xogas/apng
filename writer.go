@@ -63,6 +63,9 @@ func validateAPNG(apng *APNG) error {
 	if apng == nil {
 		return ErrNilAPNG
 	}
+	if apng.Width < 0 || apng.Height < 0 {
+		return fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, apng.Width, apng.Height)
+	}
 	if apng.Width > maxDimension || apng.Height > maxDimension {
 		return fmt.Errorf("%w: canvas is %dx%d", ErrImageTooLarge, apng.Width, apng.Height)
 	}
@@ -91,7 +94,7 @@ func validateAPNG(apng *APNG) error {
 }
 
 func resolveCanvas(apng *APNG, background *image.NRGBA) (int, int, error) {
-	canvasW, canvasH := int(apng.Width), int(apng.Height)
+	canvasW, canvasH := apng.Width, apng.Height
 	if apng.Width == 0 {
 		canvasW = 0
 		for _, f := range apng.Frames {
