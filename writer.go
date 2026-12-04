@@ -112,8 +112,14 @@ func newEncoder(apng *APNG) (*encoder, error) {
 	}
 	e.canvasW, e.canvasH = canvasW, canvasH
 
+	// One deflate writer is reused by the background and every frame;
+	// encodeImageToZlib resets it to write each payload.
+	zw, err := zlib.NewWriterLevel(io.Discard, flate.BestSpeed)
+	if err != nil {
+		return nil, fmt.Errorf("apng: initialize zlib writer: %w", err)
+	}
 	if e.background != nil {
-		payload, err := encodeImageToZlib(e.background)
+		payload, err := encodeImageToZlib(zw, e.background)
 		if err != nil {
 			return nil, fmt.Errorf("apng: encode background image: %w", err)
 		}
@@ -122,7 +128,7 @@ func newEncoder(apng *APNG) (*encoder, error) {
 
 	canvas := image.NewNRGBA(image.Rect(0, 0, canvasW, canvasH))
 	for i, frame := range apng.Frames {
-		plan, src, err := e.planFrame(frame, canvas)
+		plan, src, err := e.planFrame(zw, frame, canvas)
 		if err != nil {
 			return nil, fmt.Errorf("apng: plan frame %d: %w", i, err)
 		}
@@ -220,7 +226,7 @@ func makeIHDR(width, height int) []byte {
 	return ihdr
 }
 
-func (e *encoder) planFrame(frame Frame, canvas *image.NRGBA) (*framePlan, *image.NRGBA, error) {
+func (e *encoder) planFrame(zw *zlib.Writer, frame Frame, canvas *image.NRGBA) (*framePlan, *image.NRGBA, error) {
 	src := toNRGBA(frame.Image)
 	bounds := frame.Bounds()
 
@@ -248,7 +254,7 @@ func (e *encoder) planFrame(frame Frame, canvas *image.NRGBA) (*framePlan, *imag
 	}
 
 	subImage := cropNRGBA(src, localRegion)
-	payload, err := encodeImageToZlib(subImage)
+	payload, err := encodeImageToZlib(zw, subImage)
 	if err != nil {
 		return nil, nil, fmt.Errorf("encodeImageToZlib: %w", err)
 	}
@@ -331,7 +337,10 @@ func writeFDAT(w io.Writer, payload []byte, seq uint32) (uint32, error) {
 	return seq, nil
 }
 
-func encodeImageToZlib(img image.Image) ([]byte, error) {
+// encodeImageToZlib compresses img as a zlib stream using zw. The caller owns
+// zw and reuses it across frames, so the deflate state is allocated once per
+// Encode call instead of once per image.
+func encodeImageToZlib(zw *zlib.Writer, img image.Image) ([]byte, error) {
 	nrgba := toNRGBA(img)
 	bounds := nrgba.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
@@ -344,10 +353,7 @@ func encodeImageToZlib(img image.Image) ([]byte, error) {
 
 	// BestSpeed: diff-cropped frames do not benefit much from higher levels.
 	var buf bytes.Buffer
-	zw, err := zlib.NewWriterLevel(&buf, flate.BestSpeed)
-	if err != nil {
-		return nil, fmt.Errorf("zlib init: %w", err)
-	}
+	zw.Reset(&buf)
 	if _, err := zw.Write(filtered); err != nil {
 		return nil, fmt.Errorf("zlib write: %w", err)
 	}

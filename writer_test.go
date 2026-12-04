@@ -176,6 +176,48 @@ func TestEncode_Background(t *testing.T) {
 	}
 }
 
+func TestEncode_BackgroundMultipleFrames(t *testing.T) {
+	bg := checkerboardImage(8, 8, 2, color.NRGBA{64, 64, 64, 255}, color.NRGBA{192, 192, 192, 255})
+	a := &APNG{
+		Width:      8,
+		Height:     8,
+		Background: bg,
+		Frames: []Frame{
+			{Image: solidImage(8, 8, color.NRGBA{255, 0, 0, 255}), BlendOp: BlendOpSource},
+			{Image: solidImage(4, 4, color.NRGBA{0, 255, 0, 255}), XOffset: 4, YOffset: 4, BlendOp: BlendOpSource},
+			{
+				Image:   checkerboardImage(4, 4, 1, color.NRGBA{0, 0, 255, 255}, color.NRGBA{255, 255, 0, 255}),
+				XOffset: 2, YOffset: 2,
+				BlendOp: BlendOpSource,
+			},
+		},
+	}
+	var buf bytes.Buffer
+	if err := Encode(a, &buf); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Background == nil {
+		t.Fatal("Background is nil after decode")
+	}
+	if !imagesEqual(toNRGBA(got.Background), bg) {
+		t.Error("background pixels differ")
+	}
+	gotFrames := got.CompositeFrames()
+	wantFrames := a.CompositeFrames()
+	if len(gotFrames) != len(wantFrames) {
+		t.Fatalf("composited frame count: got %d, want %d", len(gotFrames), len(wantFrames))
+	}
+	for i := range wantFrames {
+		if !imagesEqual(gotFrames[i], wantFrames[i]) {
+			t.Errorf("composited frame %d pixels differ", i)
+		}
+	}
+}
+
 func chunkLayout(t *testing.T, data []byte) (types []string, seqs []uint32) {
 	t.Helper()
 	r := bytes.NewReader(data[8:])
