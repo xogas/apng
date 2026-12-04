@@ -30,6 +30,16 @@ fmt.Printf("%d frames, canvas %dx%d, loops %d\n",
     len(a.Frames), a.Width, a.Height, a.LoopCount)
 ```
 
+To override individual decoder resource limits, use `DecodeWithOptions`.
+Zero fields keep their defaults:
+
+```go
+a, err := apng.DecodeWithOptions(f, apng.DecodeOptions{
+    MaxFrames:      1000,
+    MaxTotalPixels: 1 << 28,
+})
+```
+
 ### Encode
 
 ```go
@@ -75,7 +85,7 @@ for i, img := range a.CompositeFrames() {
 - `DelayDen == 0` is treated as 100, as required by APNG.
 - Frames must have a non-nil `Image`, non-negative offsets, and fit inside the canvas.
 - `Background` is written as the APNG default image and must match the canvas size. Animation frames then use `fdAT` chunks. Animation frames are composited from a transparent canvas; `Background` is only the fallback for non-APNG viewers.
-- `Decode` enforces limits on canvas size, frame size, frame count, palette size, and total decoded pixels. Inputs outside those limits return `ErrImageTooLarge` or `ErrTooManyFrames`.
+- `Decode` enforces default limits on canvas size, frame size, frame count, compressed image data, and total decoded pixels. `DecodeWithOptions` overrides individual limits; zero fields keep their defaults. Inputs outside the active limits return `ErrImageTooLarge` or `ErrTooManyFrames`.
 - An `APNG` value must not be mutated concurrently with `Encode` or `CompositeFrames`.
 
 ## License

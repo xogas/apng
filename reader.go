@@ -24,6 +24,8 @@ type decoder struct {
 	ihdr *ihdrData
 	apng *APNG
 
+	limits decodeLimits
+
 	seenIHDR bool
 	seenACTL bool
 	seenPLTE bool
@@ -88,7 +90,7 @@ func (ih *ihdrData) stride(width int) int {
 	}
 }
 
-func newDecoder(r io.Reader) (*decoder, error) {
+func newDecoder(r io.Reader, opts DecodeOptions) (*decoder, error) {
 	sig := make([]byte, 8)
 	if _, err := io.ReadFull(r, sig); err != nil {
 		return nil, fmt.Errorf("apng: read PNG signature: %w", err)
@@ -96,7 +98,7 @@ func newDecoder(r io.Reader) (*decoder, error) {
 	if !bytes.Equal(sig, pngHeader) {
 		return nil, ErrInvalidSignature
 	}
-	return &decoder{r: bufio.NewReader(r)}, nil
+	return &decoder{r: bufio.NewReader(r), limits: opts.limits()}, nil
 }
 
 func (d *decoder) decode() (*APNG, error) {
@@ -184,10 +186,10 @@ func (d *decoder) parseIHDR(data []byte) error {
 	if width == 0 || height == 0 {
 		return fmt.Errorf("%w: zero image dimensions", ErrInvalidChunk)
 	}
-	if width > maxDimension || height > maxDimension {
+	if width > d.limits.dimension || height > d.limits.dimension {
 		return fmt.Errorf("%w: image is %dx%d", ErrImageTooLarge, width, height)
 	}
-	if uint64(width)*uint64(height) > maxPixels {
+	if uint64(width)*uint64(height) > d.limits.pixels {
 		return fmt.Errorf("%w: image is %dx%d", ErrImageTooLarge, width, height)
 	}
 	if !validBitDepth(colorType, bitDepth) {
@@ -326,12 +328,12 @@ func (d *decoder) parseACTL(data []byte) error {
 	if numFrames == 0 {
 		return fmt.Errorf("%w: acTL num_frames is zero", ErrInvalidChunk)
 	}
-	if numFrames > maxFrames {
+	if numFrames > d.limits.frames {
 		return fmt.Errorf("%w: %d frames", ErrTooManyFrames, numFrames)
 	}
-	capHint := int(numFrames)
-	if capHint > frameCapHint {
-		capHint = frameCapHint
+	capHint := frameCapHint
+	if numFrames < frameCapHint {
+		capHint = int(numFrames)
 	}
 	d.apng = &APNG{
 		Width:     d.ihdr.width,
@@ -406,10 +408,10 @@ func (d *decoder) validateFrame(rf *rawFrame) error {
 			ErrFrameOutsideCanvas, rf.width, rf.height, rf.xOffset, rf.yOffset, d.ihdr.width, d.ihdr.height)
 	}
 	pixels := uint64(rf.width) * uint64(rf.height)
-	if pixels > maxPixels {
+	if pixels > d.limits.pixels {
 		return fmt.Errorf("%w: frame is %dx%d", ErrImageTooLarge, rf.width, rf.height)
 	}
-	if d.totalPixels+pixels > maxTotalPixels {
+	if d.totalPixels+pixels > d.limits.totalPixels {
 		return fmt.Errorf("%w: total decoded pixels exceed limit", ErrImageTooLarge)
 	}
 	return nil
@@ -500,8 +502,8 @@ func (d *decoder) frameDataLimit() uint64 {
 	// Deflate can expand incompressible input slightly. Leave generous slack
 	// for zlib framing and pathological but valid streams.
 	limit := raw + raw/8 + (1 << 20)
-	if limit > maxFrameData {
-		limit = maxFrameData
+	if limit > d.limits.frameData {
+		limit = d.limits.frameData
 	}
 	return limit
 }
@@ -519,7 +521,7 @@ func (d *decoder) commitDefaultImage() error {
 		return fmt.Errorf("%w: default image has no IDAT data", ErrInvalidChunk)
 	}
 	pixels := uint64(d.ihdr.width) * uint64(d.ihdr.height)
-	if d.totalPixels+pixels > maxTotalPixels {
+	if d.totalPixels+pixels > d.limits.totalPixels {
 		return fmt.Errorf("%w: total decoded pixels exceed limit", ErrImageTooLarge)
 	}
 	img, err := d.decodeImageData(d.ihdr.width, d.ihdr.height, d.defaultData)
@@ -597,7 +599,7 @@ func (d *decoder) decodeImageData(width, height uint32, buffers [][]byte) (*imag
 	if width == 0 || height == 0 {
 		return nil, fmt.Errorf("%w: zero image dimensions", ErrInvalidChunk)
 	}
-	if uint64(width)*uint64(height) > maxPixels {
+	if uint64(width)*uint64(height) > d.limits.pixels {
 		return nil, fmt.Errorf("%w: image is %dx%d", ErrImageTooLarge, width, height)
 	}
 
